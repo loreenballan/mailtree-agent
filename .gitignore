@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- MailTree ---
+.venv/
+.env
+*.key
+data/runtime/
+.ipynb_checkpoints/
+.vscode/
