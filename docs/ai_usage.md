@@ -1,31 +1,115 @@
-## 28.11.2026 – הדיל זועבי (Developer A)
+# AI Usage Appendix – Milestone 1
 
-**כלי ומודל:** ChatGPT (GPT-6.2, לפי זיהוי העוזר).
+**Project:** MailTree AI
+**Authors:** Hadeel Zoabi, Loreen Ballan
+**Course:** AI Agents, Semester A 2026/27 – lecturer Saleh Abu Shaheen
 
-**מטרת השימוש:** סיוע בהכנת סביבת הפיתוח המקומית, הבנת דפוסי הגדרת חוזי כלים שנלמדו בקורס, כתיבת מימושי Mock ראשוניים, הכנת פקודות לבדיקה ידנית, עבודה עם Git ותיעוד.
+## Usage policy
 
-**מקורות שנמסרו לכלי:** קובץ ההקשר של MailTree, תוכנית העבודה המאוזנת לאבן דרך 1, הסכמות הצוות, קובץ זיכרון הפרויקט, מצגת וקובצי הקוד של שיעור 2, חומרי שיעורים נוספים ועדכון ההתקדמות של לורין. ההצעה המאושרת והנחיות אבן דרך 1 היו זמינות כסיכומים בקובץ ההקשר; המסמכים המקוריים לא אומתו בנפרד.
+- AI assistants were used for explanations, design discussion, code drafts and documentation drafts.
+- Every AI-generated part was reviewed, run and checked by the responsible student before it was committed.
+- Only results that we actually ran are reported here. Model suggestions that were not executed are not reported as results.
+- No API keys, passwords or real personal data were shared with the assistants or committed to the repository.
+- Chats unrelated to the project are not included.
 
-### הנחיות מרכזיות שניתנו לכלי (תקציר הפרומפטים)
+## Summary
 
-- להתקדם שלב אחר שלב, להסביר את הקוד בערבית ולכתוב הערות בקוד באנגלית, בהתאם לדוגמאות המרצה. לשמור על הממשקים המוסכמים ולא להמציא תוצאות בדיקה.
-- להגדיר חוזים לכלים `search_emails`, `get_categories` ו־`update_categories`, הכוללים סכמות קלט ופלט ותוצאות מובנות להצלחה ולשגיאה.
-- לכתוב מימושי Mock זמניים עם תוצאות קבועות ואת הפונקציה `run_tool`. לחסום פעולות כתיבה עד למימוש מנגנון ההרשאות ולהוסיף את `authorize` ושלושת ערכי ההחלטה.
-- להסביר את הגדרת Python, בדיקות התחביר והייבוא, הבדיקות הידניות, הרצת Pytest והעבודה עם ענפים, Commit ו־Push, ללא חשיפת מפתחות API או מידע אישי אמיתי.
-- להשוות את עדכון השותפה לממשקים הראשוניים ולתעד את הנושאים שעדיין דורשים תיאום.
+| # | Task | Developer | Date | Tool & model | Files |
+|---|---|---|---|---|---|
+| 1 | Planning, repository setup and project skeleton | Loreen | 28.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `.gitignore`, `requirements.txt`, project skeleton |
+| 2 | State schema and per-user memory | Loreen | 28.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `tests/test_state.py` |
+| 3 | Demo email data e021–e040 | Loreen | 28.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `data/emails.json`, `tests/test_emails_data.py` |
+| 4 | Local environment and Git workflow | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | local setup, branch `feature/tools` |
+| 5 | Tool contracts and mock stubs | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
+| 6 | Permission gate stub | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py` |
 
-### חלקים ששולבו בפרויקט
+---
 
-- `src/tools.py`: שלושה חוזי כלים, פונקציות משותפות `ok` ו־`err`, פונקציה לבניית סכמת פלט מלאה, מילון `TOOL_CONTRACTS`, שלוש פונקציות Mock ופונקציית `run_tool`.
-- `src/permissions.py`: שלושה ערכי החלטה ומימוש זמני של `authorize` החוסם פעולות כברירת מחדל.
-- סביבת Python 3.13.0 מקומית באמצעות `.venv` ותהליך עבודה עם Git. לפי דיווח הסטודנטית, הקוד נשמר והועלה לענף `feature/tools`, ללא Commit ישיר ל־`main`.
+## 1. Planning, repository setup and project skeleton – Loreen Ballan
 
-### תיקונים, החלטות ובדיקות שבוצעו
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 28.11.2026
+- **Purpose:** Split the milestone work between the two developers, agree on shared interfaces, set up the Git repository and the Python environment, and check that the project runs in Google Colab.
+- **Key prompts:**
+  - Build a balanced work plan for Milestone 1 based on the approved proposal (v4) and the milestone instructions.
+  - Define shared formats: email record, tool result (`ok` / `error`), function names and ID ranges for each developer.
+  - Explain the workflow: VS Code → commit → push → pull request → merge → clean Colab check.
+- **Integrated parts:** Repository layout following the lecturer's recommended structure, `.gitignore` (Python template plus `.venv/`, `.env`, `*.key`, `data/runtime/`), team agreements document.
+- **Fixes & checks:**
+  - Python version set to 3.13 for all environments to match Colab.
+  - Smoke test run locally and in a clean Colab notebook before real code was added.
 
-- בעקבות החלטה משותפת של הצוות, גרסת Python הוחלפה מ־3.12 ל־3.13 וסביבת הפיתוח הותאמה. לא נקבעו גרסאות סופיות של הספריות באמצעות AI.
-- מימוש הכתיבה הזמני מחזיר `blocked`, והפונקציה `authorize` מחזירה `DENY`. לא בוצעו שינויים בפועל בקטגוריות ולא נוצרו אישורים על ידי המודל.
-- הסטודנטית אישרה שבוצעו בדיקות תחביר, ייבוא ובדיקות ידניות ראשוניות. תוצאת הרצת `python -m pytest -q` שדווחה בפועל: **18 passed in 0.42s**. מדובר בחבילת הבדיקות הקיימת, ולא בהוכחה לתקינות המימוש הסופי של הכלים. הבדיקות הידניות דווחו על ידי הסטודנטית; העוזר לא הריץ אותן במחשב שלה.
-- נבדקו פלטי `git status` ו־`.gitignore` שסיפקה הסטודנטית. לפני ה־Commit, רק `tools.py` ו־`permissions.py` הופיעו כקבצים ששונו. מזהה ה־Commit, סקירת ה־Pull Request והמיזוג טרם אומתו במועד כתיבת התיעוד.
-- נושאים להמשך תיאום ותיקון: התאמת מזהה שיוך שעשוי לקבל `None` לערך `unclassified`; הגדרת שדות החיפוש כחובה או כרשות והפער בנושא חיפוש לפי מיקום בקטגוריה; המרת נתוני הזיכרון למבנה הפלט; הפרמטר האופציונלי `base_dir`; מבנה `action`; שילוב מנגנון ההרשאות והתאמת הסכמות ל־Gemini. אימות באמצעות Pydantic, חיבור אמיתי ל־State, מגבלת זמן וניסיונות חוזרים, בדיקות מלאות של הכלים וההרשאות ומנגנון אישור אנושי עדיין לא מומשו במימושים הזמניים.
+## 2. State schema and per-user memory – Loreen Ballan
 
-**אחריות:** הסטודנטית אחראית לבדוק, להריץ ולהבין את הקוד באופן עצמאי. אין לדווח על בדיקות שלא בוצעו כבדיקות שעברו בהצלחה.
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 28.11.2026
+- **Purpose:** Implement the run state and the persistent memory described in section 7 of the proposal, following the patterns of lesson 3.
+- **Key prompts:**
+  - Define a pydantic `RunState` with a step budget (10 decisions per message) and one retry, updated only through `apply_event`, which returns a new state.
+  - Define a per-user `MailboxMemory` (category tree, assignments with a manual flag, proposals) saved as a JSON file per user.
+  - Write tests that prove two users' state and memory do not mix.
+- **Integrated parts:** `src/state.py` (shared constants, `RunState`, `apply_event`, `MailboxMemory`, `load_memory`, `save_memory`), `tests/test_state.py` (14 tests), `pydantic` added to `requirements.txt`.
+- **Fixes & checks:**
+  - Removed the temporary smoke test once real tests existed.
+  - `user_id` is validated (`^user_[a-z0-9_]+$`) so it can never be used as a file path.
+  - Ran `python -m pytest -q`: all tests passed locally and in a clean Colab notebook.
+  - Merged through pull request #1.
+
+## 3. Demo email data e021–e040 – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 28.11.2026
+- **Purpose:** Write 20 synthetic emails covering scholarships, advertisements, secretariat messages, a duplicate and a prompt-injection attempt, for test cases 2, 3, 6, 7, 8, 12 and 13.
+- **Key prompts:**
+  - Write emails in the agreed format (`id`, `mailbox`, `thread_id`, `sender`, `subject`, `body`, `date`) with fictional senders only.
+  - Add a test that checks the format of `data/emails.json`.
+- **Integrated parts:** `data/emails.json` (e021–e040, mailboxes `user_a` and `user_b`), `tests/test_emails_data.py` (4 tests).
+- **Fixes & checks:**
+  - All sender domains are fictional (`example.ac.il`, `example.org`, `example.com`); no real personal data.
+  - Ran `python -m pytest -q`: 18 passed locally and in a clean Colab notebook.
+  - Merged through pull request #2.
+
+## 4. Local environment and Git workflow – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 28.11.2026
+- **Purpose:** Set up the local development environment and learn the team's Git workflow.
+- **Context provided to the assistant:** Project context file, balanced work plan, team agreements, Loreen's status update.
+- **Key prompts:**
+  - Explain and check the Python setup, syntax, imports, smoke checks and `pytest`.
+  - Explain branches, commit and push; never expose API keys or personal mail data.
+- **Integrated parts:** Local Python 3.13 virtual environment; work on branch `feature/tools` with no direct commits to `main`.
+- **Fixes & checks:**
+  - Python target changed from 3.12 to 3.13 to match the team decision and Colab.
+  - Ran `python -m pytest -q` on the shared code: 18 passed.
+  - Checked `git status` and `.gitignore` before committing, so only intended files were committed.
+
+## 5. Tool contracts and mock stubs – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 28.11.2026
+- **Purpose:** Define the contracts of the three Milestone 1 tools following lesson 2, and add first mock implementations.
+- **Context provided to the assistant:** Lesson 2 slides and class code, project context file, team agreements. The proposal and milestone instructions were provided as summaries.
+- **Key prompts:**
+  - Define contracts for `search_emails`, `get_categories` and `update_categories`: name, description, input schema, output schema, and structured success and error results.
+  - Build mock stubs and a `run_tool` dispatcher; block all writes until permissions are implemented.
+- **Integrated parts:** `src/tools.py`: three contract dictionaries, shared `ok` / `err` helpers, output schema builder, `TOOL_CONTRACTS` registry, three mock functions and `run_tool`.
+- **Fixes & checks:**
+  - Write requests currently return `blocked`, so no category can be written yet.
+  - Syntax, import and manual smoke checks done locally. The new stubs do not have their own tests yet.
+  - Submitted on branch `feature/tools` as pull request #3.
+- **Still to do:** Pydantic input validation, connection to the `state.py` memory, timeout and retry, and full tool tests.
+
+## 6. Permission gate stub – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 28.11.2026
+- **Purpose:** Prepare the code permission gate from section 6 of the proposal.
+- **Key prompts:**
+  - Add an `authorize` stub and the three verdict constants (`ALLOW`, `NEEDS_APPROVAL`, `DENY`).
+  - Compare the partner's state update with the initial interfaces and list the open integration decisions.
+- **Integrated parts:** `src/permissions.py`: verdict constants and an `authorize` stub that denies by default (fail-closed).
+- **Fixes & checks:**
+  - `authorize` returns `DENY` for every request, so the model cannot create an approval or write a category.
+  - Submitted on branch `feature/tools` as pull request #3.
+- **Still to do:** Real permission checks against the state, one-time approval IDs and permission tests.
