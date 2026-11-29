@@ -11,6 +11,7 @@
 - Only results that we actually ran are reported here. Model suggestions that were not executed are not reported as results.
 - No API keys, passwords or real personal data were shared with the assistants or committed to the repository.
 - Chats unrelated to the project are not included.
+- Small help (Git and editor commands, commit messages, pull request descriptions, messages between team members, short explanations) is not listed as separate tasks.
 
 ## Summary
 
@@ -22,6 +23,8 @@
 | 4 | Local environment and Git workflow | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | local setup, branch `feature/tools` |
 | 5 | Tool contracts and mock stubs | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
 | 6 | Permission gate stub | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py` |
+| 7 | README skeleton | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `README.md` |
+| 8 | Mock model and agent loop | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/model.py`, `src/agent.py`, `tests/test_agent.py` |
 
 ---
 
@@ -113,3 +116,21 @@
   - `authorize` returns `DENY` for every request, so the model cannot create an approval or write a category.
   - Submitted on branch `feature/tools` as pull request #3.
 - **Still to do:** Real permission checks against the state, one-time approval IDs and permission tests.
+
+## 7. README skeleton – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 29.11.2026
+- **Purpose:** Create the README structure based on the milestone requirements.
+- **Key prompts:** Write a README skeleton with a section for each requirement and a TODO where content is missing.
+- **Integrated parts:** `README.md` (skeleton).
+- **Fixes & checks:** Checked the Markdown preview; 18 tests passed locally and in Colab. Merged through pull request #4.
+
+## 8. Mock model and agent loop – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 29.11.2026
+- **Purpose:** Build the agent loop with a deterministic mock model, before the real model (Gemini) is added.
+- **Key prompts:** Write a loop that validates each model decision before running a tool, stops on a final answer, clarification or step budget, and logs every step; add tests for each stop condition.
+- **Integrated parts:** `src/model.py`, `src/agent.py`, `tests/test_agent.py` (19 tests).
+- **Fixes & checks:** Ran `python -m pytest -q`: 37 passed locally and in Colab. Merged through pull request #5.
