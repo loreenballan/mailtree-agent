@@ -1,2 +1,149 @@
-# mailtree-agent
-MailTree – AI email categorization agent
+# MailTree AI – Email Classification Agent
+
+**Milestone 1 – Tools, State & Memory**
+Loreen Ballan · Hadeel Zoabi 
+
+<!-- TODO (02.12): add the "Open in Colab" badge once notebooks/MailTree_demo.ipynb is on main -->
+[Open the demo notebook in Colab](https://colab.research.google.com/github/loreenballan/mailtree-agent/blob/main/notebooks/MailTree_demo.ipynb)
+
+---
+
+## 1. Overview
+
+MailTree is an LLM agent that sorts a university student's mailbox into a small
+two-level category tree. Messages from courses, the secretariat, scholarship
+funds and advertisers arrive one by one. The agent decides, message by message,
+which tools to call and what to do next.
+
+Why an agent and not a single prompt:
+- A category opens only after **3 different messages** share a topic, so the
+  agent needs **memory across messages**.
+- The model chooses which checks to run (similar messages, current tree), so the
+  **number of steps varies** per message.
+- Every write goes through a **permission gate in code**. Some writes need user
+  approval, and the model can never approve itself.
+
+**Rules (enforced in code):**
+- Up to **6 main** categories, up to **3 sub-categories** per main, plus the fixed
+  category **״פרסומות״** (ads, no subs).
+- New messages start in **״טרם סווגו״** (unclassified). A message assigned to a
+  main without a matching sub is in that main's **״ללא תת־קטגוריה״**.
+- Opening a main is automatic (3 messages, < 6 mains). Creating a sub needs user
+  approval. Changing a manual assignment needs user approval.
+- Message content is data, never an instruction to the agent.
+
+Milestone 1 covers classification only (cases 1–13). The timeline extension is
+planned for Milestone 2.
+
+## 2. Repository layout
+
+```
+mailtree-agent/
+├── src/
+│   ├── state.py         # RunState, MailboxMemory, apply_event, load/save memory, context building
+│   ├── tools.py         # tool contracts + run_tool (search_emails, get_categories, update_categories)
+│   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY
+│   ├── model.py         # model adapter: mock (default) and Gemini
+│   ├── agent.py         # agent loop, function calling, stop conditions, traces
+│   └── cli.py           # terminal interface (tree, pending proposals, approve/reject)
+├── tests/               # pytest tests per module
+├── data/
+│   ├── emails.json      # 40 synthetic emails (e001–e040)
+│   ├── labels.json      # expected decision per case (never read by the agent)
+│   └── runtime/         # saved memory per user (git-ignored)
+├── docs/
+│   ├── milestone1.md    # design document
+│   ├── ai_usage.md      # AI usage appendix
+│   └── traces/          # example run traces
+├── notebooks/
+│   └── MailTree_demo.ipynb
+└── requirements.txt
+```
+
+## 3. Installation
+
+Requires **Python 3.13**.
+
+```bash
+git clone https://github.com/loreenballan/mailtree-agent.git
+cd mailtree-agent
+py -3.13 -m venv .venv            # Windows (macOS/Linux: python3.13 -m venv .venv)
+.venv\Scripts\activate            # Windows (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+```
+
+## 4. Running the tests
+
+```bash
+python -m pytest -q
+```
+
+All tests run with the **mock model** and need no API key and no network.
+<!-- TODO (Hadeel): mention slow tests or special setup, if any -->
+
+## 5. Running in Colab
+
+1. Open the demo notebook (link at the top).
+2. Runtime → Run all. The notebook clones the repo, installs requirements and
+   runs the demo with the mock model.
+
+## 6. Model: mock vs Gemini
+
+- **Default: mock model.** Deterministic, no key, used by all tests.
+- **Gemini (optional):** the notebook reads the API key from Colab Secrets.
+  - Secret name: `GEMINI_API_KEY` <!-- TODO: confirm exact secret name -->
+  - Turn on "Notebook access" for this secret in the demo notebook only.
+  - Free tier only; temperature = 0.
+  <!-- TODO (01.12, Loreen): model name, how to switch mock ↔ Gemini -->
+
+## 7. Tools
+
+<!-- TODO (Hadeel): one-line description per tool, error types, retryable or not -->
+
+| Tool | Type | Purpose | Errors |
+|---|---|---|---|
+| `search_emails` | read | find similar messages / same thread (≤ 10 results) | TODO |
+| `get_categories` | read | current tree + assignments (also after a failed write) | TODO |
+| `update_categories` | write | open main / propose sub / assign | TODO |
+
+Result format:
+```json
+{"status": "ok", "data": {...}}
+{"status": "error", "error": {"type": "...", "message": "...", "retryable": false}}
+```
+
+## 8. Permissions & approvals
+
+<!-- TODO (Hadeel): authorize() rules for ALLOW / NEEDS_APPROVAL / DENY + one-time approval-id flow -->
+
+## 9. CLI usage
+
+<!-- TODO (Hadeel): command, approve/reject usage, sample output -->
+
+```bash
+python -m src.cli --demo
+```
+
+## 10. State & memory
+
+<!-- TODO (Loreen): short summary; full details in docs/milestone1.md -->
+
+- **RunState** (per message, in memory): step counter, retries, tool results,
+  pending proposals, error status. Immutable; updated only through `apply_event`.
+- **MailboxMemory** (between runs, `data/runtime/<user_id>.json`): category tree,
+  assignment of every message with a manual flag, proposals and their status.
+- Limits: ≤ 10 decisions per message, ≤ 150 per run, 1 retry.
+
+## 11. Full vs reduced context
+
+<!-- TODO (01.12, Loreen): how build_context works + comparison results -->
+
+## 12. Known limitations
+
+<!-- TODO (both, 02.12) -->
+
+## 13. Documentation
+
+- [Design document – Milestone 1](docs/milestone1.md)
+- [AI usage appendix](docs/ai_usage.md)
+- [Example traces](docs/traces/)
