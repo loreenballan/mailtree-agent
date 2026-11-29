@@ -134,3 +134,63 @@
 - **Key prompts:** Write a loop that validates each model decision before running a tool, stops on a final answer, clarification or step budget, and logs every step; add tests for each stop condition.
 - **Integrated parts:** `src/model.py`, `src/agent.py`, `tests/test_agent.py` (19 tests).
 - **Fixes & checks:** Ran `python -m pytest -q`: 37 passed locally and in Colab. Merged through pull request #5.
+
+## 9. Input validation and updated tool contracts – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 29.11.2026
+- **Purpose:** Improve tool contracts and implement input validation following lesson 2 and the partner's review of pull request #3.
+- **Context provided to the assistant:** Updated balanced work plan, progress file, Loreen's review notes, confirmed interface decisions and existing GitHub source code.
+- **Key prompts:**
+  - Inspect the existing repository code before proposing changes.
+  - Import shared constants from `src/state.py` instead of redefining them.
+  - Create separate Pydantic input models for all three tools, reject extra fields and validate arguments before execution.
+  - Update the contracts according to the confirmed interfaces and structured result formats.
+  - Explain each code section in Arabic while keeping code comments and documentation in English.
+- **Integrated parts:** `src/tools.py`: module docstring, shared imports, `SearchEmailsInput`, `GetCategoriesInput`, `UpdateCategoriesInput`, updated tool contracts, input model registry and validation in `run_tool`.
+- **Fixes & checks:**
+  - Replaced broad `TypeError` handling with Pydantic validation and field-specific error messages.
+  - Rejected model-supplied `user_id` arguments.
+  - Manually verified invalid input handling for both read tools.
+- **Still to do:** Automated tool validation tests and integration of the write tool with the permission gate.
+
+## 10. Read tools implementation – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 29.11.2026
+- **Purpose:** Replace the fixed read-tool stubs with functional mock tools operating on local JSON data and per-user mailbox memory.
+- **Key prompts:**
+  - Implement `search_emails` with subject, thread ID and category location filters.
+  - Require at least one search filter, combine multiple filters using AND logic and return no more than 10 results.
+  - Retrieve category assignments from mailbox memory without adding a location field to `emails.json`.
+  - Implement `get_categories` using the shared memory structure, including the fixed ads category, unclassified emails and manual assignment flags.
+  - Enforce mailbox isolation using `state.user_id`.
+  - Support an optional `base_dir` in `run_tool` for isolated tests.
+- **Integrated parts:** `src/tools.py`: local email dataset loader, functional `search_emails` and `get_categories`, memory integration and updated dispatcher calls.
+- **Fixes & checks:**
+  - Implemented case-insensitive partial subject matching and exact thread and category matching.
+  - Added structured `not_found` and `data_error` results.
+  - Completed 8 manual checks for `search_emails` and 6 manual checks for `get_categories`. All 14 checks succeeded, as confirmed by the developer.
+  - Verified the first three search checks using terminal output.
+  - Checked invalid inputs, unknown categories, combined search filters, unclassified emails, mailbox isolation and rejection of model-supplied user IDs.
+- **Still to do:** Automated read-tool tests, additional checks with populated category trees, timeout and retry handling, and coordination of retry tracking with the agent.
+- **Known limitations:** The write tool remains a non-writing mock stub. Its result must still be aligned with the updated contract. Filtered category branch behavior and the additional `data_error` type should be confirmed during partner review.
+
+## 11. Demo email data e001–e020 – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 29.11.2026
+- **Purpose:** Complete the synthetic email dataset with 20 additional university emails supporting classification, conversation grouping and future timeline scenarios.
+- **Key prompts:**
+  - Generate 20 fictional university emails using the agreed JSON format and ID range.
+  - Include multiple messages about the same course, related messages in the same thread, exam and assignment dates, deadline updates and an attachment-only message.
+  - Preserve Loreen's existing emails e021–e040.
+  - Do not include real personal data, expected classifications or additional location fields.
+- **Integrated parts:** `data/emails.json` (e001–e020, mailbox `user_a`).
+- **Fixes & checks:**
+  - Used fictional university sender addresses under `univ.example.ac.il`.
+  - Preserved the existing email records and agreed data structure.
+  - Verified the JSON file locally: `Total emails: 40`.
+  - Ran `python -m pytest -q` locally after implementation and dataset changes: **37 passed in 0.49s**.
+  - The reported pytest result covers the existing test suite; dedicated automated tests for the new read tools have not yet been added.
+  - Saved the implementation and dataset changes in local commit `b7fe849` on branch `feature/tools`.
