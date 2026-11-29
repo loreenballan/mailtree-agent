@@ -25,7 +25,9 @@
 | 6 | Permission gate stub | Hadeel | 28.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py` |
 | 7 | README skeleton | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `README.md` |
 | 8 | Mock model and agent loop | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/model.py`, `src/agent.py`, `tests/test_agent.py` |
-
+| 9 | Input validation and updated tool contracts | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
+| 10 | Read tools implementation | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
+| 11 | Demo email data e001–e020 | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `data/emails.json` |
 ---
 
 ## 1. Planning, repository setup and project skeleton – Loreen Ballan
