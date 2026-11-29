@@ -45,6 +45,7 @@ mailtree-agent/
 │   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY
 │   ├── model.py         # model adapter: mock (default) and Gemini
 │   ├── agent.py         # agent loop, function calling, stop conditions, traces
+│   ├── compare_context.py  # full vs reduced context comparison (section 11)
 │   └── cli.py           # terminal interface (tree, pending proposals, approve/reject)
 ├── tests/               # pytest tests per module
 ├── data/
@@ -136,7 +137,41 @@ python -m src.cli --demo
 
 ## 11. Full vs reduced context
 
-<!-- TODO (01.12, Loreen): how build_context works + comparison results -->
+`build_context()` in `src/state.py` is the only function that decides what the
+model sees for one message. Three strategies:
+
+| Strategy | Earlier emails of the mailbox in the context |
+|---|---|
+| `full` | all of them, with the full body |
+| `last_n` | only the newest N, with the full body |
+| `notes` | all of them as one-line notes (date, sender, subject, category, body fingerprint), no body |
+
+The system prompt, the category tree, the new email and the tool results of
+the current run are never cut. With `budget_chars`, the oldest earlier emails
+are dropped first. Emails or memory of another mailbox are refused.
+
+**Question:** e023 arrives in `user_a`. Is it a duplicate of an earlier message?
+Correct answer: yes, of e021 (case 3: a duplicate must not count as a 3rd
+distinct message, or a main category opens too early). The answer comes from a
+deterministic mock answerer that reads only the context text.
+
+Run it: `python -m src.compare_context`
+
+| Strategy | Earlier emails in context | Chars | ≈ Tokens | Answer | Correct? | Lost |
+|---|---|---|---|---|---|---|
+| full | 3 | 2089 | 522 | e021 | yes | nothing |
+| last_n (N=2) | 2 | 1713 | 428 | not a duplicate | no | e021 |
+| notes | 3 | 1574 | 393 | e021 | yes | bodies (fingerprint kept) |
+
+N=2 because only 3 emails arrive before e023; with N ≥ 3 nothing is lost here.
+The gap grows with the mailbox: when the last `user_a` email (e036) arrives,
+the context is 8765 chars with `full`, 5315 with `notes` and 1507 with `last_n`.
+
+**Conclusion:** `last_n` is smallest but loses the older message that makes
+e023 a duplicate. `notes` keeps the needed information with the smallest
+correct context, so it is the strategy we use for the real model.
+
+<!-- TODO (01.12, Loreen): add a real Gemini run of the same question if the key works -->
 
 ## 12. Known limitations
 
