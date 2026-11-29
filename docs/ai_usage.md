@@ -28,6 +28,8 @@
 | 9 | Input validation and updated tool contracts | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
 | 10 | Read tools implementation | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
 | 11 | Demo email data e001–e020 | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `data/emails.json` |
+| 12 | Context building and full vs reduced comparison | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `src/compare_context.py`, `tests/test_context.py`, `README.md` |
+
 ---
 
 ## 1. Planning, repository setup and project skeleton – Loreen Ballan
@@ -196,3 +198,12 @@
   - Ran `python -m pytest -q` locally after implementation and dataset changes: **37 passed in 0.49s**.
   - The reported pytest result covers the existing test suite; dedicated automated tests for the new read tools have not yet been added.
   - Saved the implementation and dataset changes in local commit `b7fe849` on branch `feature/tools`.
+
+## 12. Context building and full vs reduced comparison – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 29.11.2026
+- **Purpose:** Decide what the model sees for each message and compare full history with reduced context (lesson 3).
+- **Key prompts:** Add `build_context` with full, last-N and notes strategies that never cut the system prompt or the new email; compare them on one question (is e023 a duplicate?) and report size, correctness and what is lost.
+- **Integrated parts:** `build_context` in `src/state.py`, `src/compare_context.py`, `tests/test_context.py` (9 tests), README section 11.
+- **Fixes & checks:** Ran `python -m pytest -q` (46 passed) and `python -m src.compare_context`; the README table is copied from that output. Made one test independent of the order of e001–e020, then re-ran everything after Hadeel's emails and read tools were merged.
