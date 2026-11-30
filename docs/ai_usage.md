@@ -29,6 +29,11 @@
 | 10 | Read tools implementation | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py` |
 | 11 | Demo email data e001–e020 | Hadeel | 29.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `data/emails.json` |
 | 12 | Context building and full vs reduced comparison | Loreen | 29.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `src/compare_context.py`, `tests/test_context.py`, `README.md` |
+| 13 | Automated tool tests and contract refinement | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
+| 14 | Permission gate implementation and tests | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py`, `tests/test_permissions.py` |
+| 15 | Category update tool implementation | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
+| 16 | Human approval and proposal management | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py`, `src/tools.py`, `tests/test_permissions.py`, `tests/test_tools.py` |
+| 17 | Agent integration and regression testing | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py` |
 
 ---
 
@@ -207,3 +212,110 @@
 - **Key prompts:** Add `build_context` with full, last-N and notes strategies that never cut the system prompt or the new email; compare them on one question (is e023 a duplicate?) and report size, correctness and what is lost.
 - **Integrated parts:** `build_context` in `src/state.py`, `src/compare_context.py`, `tests/test_context.py` (9 tests), README section 11.
 - **Fixes & checks:** Ran `python -m pytest -q` (46 passed) and `python -m src.compare_context`; the README table is copied from that output. Made one test independent of the order of e001–e020, then re-ran everything after Hadeel's emails and read tools were merged.
+## 13. Automated tool tests and contract refinement – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 30.11.2026
+- **Purpose:** Address the partner's review of pull request #7 and add automated tests for tool execution and input validation.
+- **Context provided to the assistant:** Partner review notes, existing tool contracts, shared state implementation and existing test files.
+- **Key prompts:**
+  - Inspect the existing repository implementation before proposing changes.
+  - Write valid and invalid input tests for the read tools.
+  - Verify that unsupported category update actions are rejected.
+  - Add `minProperties: 1` to the `search_emails` input schema.
+  - Use temporary directories to isolate test memory from runtime data.
+- **Integrated parts:** `src/tools.py` and `tests/test_tools.py` (five initial automated tests).
+- **Fixes & checks:**
+  - Verified successful read operations, mailbox isolation and default unclassified assignments.
+  - Verified rejection of empty search requests, invalid parent ID types and unsupported write actions.
+  - Confirmed that invalid input errors are marked as non-retryable.
+- **Still to do:** Transient failure tests for all three tools, after implementing the retry mechanism.
+
+## 14. Permission gate implementation and tests – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 30.11.2026
+- **Purpose:** Replace the fail-closed permission stub with actual authorization rules for category operations.
+- **Key prompts:**
+  - Implement `authorize(action, state, memory)` as a read-only permission gate.
+  - Use the shared category limits and constants from `src/state.py`.
+  - Verify mailbox ownership, message ownership and distinct email evidence.
+  - Enforce the maximum of six main categories and three subcategories per main category.
+  - Prevent subcategory creation under the fixed ads category and prevent a third hierarchy level.
+  - Require human approval for subcategory creation and changes to manual assignments.
+  - Write isolated permission tests using `pytest`, `tmp_path` and `monkeypatch`.
+- **Integrated parts:** `src/permissions.py` and `tests/test_permissions.py` (12 basic permission tests).
+- **Fixes & checks:**
+  - Implemented `ALLOW`, `NEEDS_APPROVAL` and `DENY` decisions for `open_main`, `propose_sub` and `assign`.
+  - Rejected repeated message IDs and counted identical subject/body pairs as one distinct message.
+  - Verified category limits, manual assignment protection, unknown category rejection and mailbox isolation.
+  - Verified that authorization does not modify mailbox memory.
+- **Known limitations:** Semantic relatedness between emails remains the model's responsibility. The permission gate checks structural rules, ownership and distinct evidence, rather than independently determining topic similarity.
+
+## 15. Category update tool implementation – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 30.11.2026
+- **Purpose:** Replace the non-writing `update_categories` stub with a functional local category update tool.
+- **Key prompts:**
+  - Load the current user's mailbox memory and call `authorize` before executing any write.
+  - Implement automatic main category creation and assignment to existing categories.
+  - Save pending proposals instead of directly executing operations that require human approval.
+  - Generate category and proposal identifiers in trusted application code.
+  - Validate updated memory before saving it.
+  - Align the output with the agreed `done` / `pending` contract and include `proposal_id`.
+- **Integrated parts:** `src/tools.py`, including the real `update_categories` implementation and its connection to `run_tool`; three additional tests in `tests/test_tools.py`.
+- **Fixes & checks:**
+  - Removed the temporary `blocked` result.
+  - Verified main category creation and persistence of email assignments.
+  - Verified that subcategory proposals and manual assignment change proposals are saved without executing the requested changes.
+  - Preserved manual assignment flags when an email is already assigned to the requested category.
+- **Still to do:** Timeout, retry, transient failure handling and state verification after failed write operations.
+
+## 16. Human approval and proposal management – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 30.11.2026
+- **Purpose:** Implement the core human approval and rejection logic while protecting user decisions.
+- **Key prompts:**
+  - Implement proposal validation, approval and rejection outside the model's available tools.
+  - Generate approval IDs in trusted application code.
+  - Revalidate permission rules before applying an approved proposal.
+  - Prevent repeated execution of processed proposals.
+  - Prevent previously rejected subcategory proposals from being repeated without three distinct new pieces of email evidence.
+  - Reuse identical pending proposals instead of creating duplicates.
+  - Write tests for approval, rejection, repeated execution, permission revalidation and proposal repetition.
+- **Integrated parts:** `src/permissions.py`, `src/tools.py`, seven additional tests in `tests/test_permissions.py` and one additional test in `tests/test_tools.py`.
+- **Fixes & checks:**
+  - Implemented `approve_proposal` and `reject_proposal`.
+  - Verified approved subcategory creation and approved manual assignment changes.
+  - Verified that rejection leaves categories and assignments unchanged.
+  - Verified that processed proposals cannot be approved again using the updated memory.
+  - Verified that approval cannot bypass the current category limits.
+  - Verified rejection of repeated proposals without new evidence and permission to propose again with three distinct, previously unused emails.
+  - Verified that identical pending requests return the same proposal ID.
+- **Known limitations:**
+  - Approval and rejection functions return updated memory; trusted CLI integration and persistence across sessions remain to be implemented.
+  - Approval IDs are generated by trusted code, but there is not yet a separate persistent single-use approval ID registry.
+  - Rejected proposal checks identify previously unused evidence but cannot establish that the emails arrived after the rejection, because rejection timestamps are not currently stored.
+  - Pending proposal deduplication covers identical requests, not every possible overlapping set of evidence.
+
+## 17. Agent integration and regression testing – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 30.11.2026
+- **Purpose:** Verify that the agent loop can execute the implemented tools and persist a category update.
+- **Key prompts:**
+  - Inspect the existing `ScriptedModel` and agent interfaces.
+  - Build an integration test using the actual agent loop, tool dispatcher, read tools, permission gate and write tool.
+  - Use an isolated temporary memory directory without modifying the partner's agent implementation.
+  - Verify the execution trace and persisted category assignments.
+- **Integrated parts:** `tests/test_tools.py` (one integration test).
+- **Fixes & checks:**
+  - Tested the sequence `get_categories` → `search_emails` → `update_categories` → final answer.
+  - Checked successful tool results, category creation, saved assignments and execution trace.
+  - Ran the complete local test suite before adding the integration test: **74 passed in 0.68s**.
+  - After adding the integration test, the developer confirmed successful execution of the complete suite, with 75 tests in total.
+  - Added 29 tests during this development session: 10 tool and integration tests, and 19 permission and approval tests.
+- **Known limitations:** The integration test uses predetermined model decisions through `ScriptedModel`. It verifies software integration, not independent classification accuracy of an actual LLM.
+- **Still to do:** Transient failure tests, timeout and retry handling inside `run_tool`, CLI integration, and final Colab verification.

@@ -21,8 +21,22 @@ from src.state import (
     UNCLASSIFIED,
     RUNTIME_DIR,
     RunState,
+    Category,
+    Assignment,
+    Proposal,
+    MailboxMemory,
     load_memory,
+    save_memory,
 )
+
+from src.permissions import (
+    authorize,
+    ALLOW,
+    NEEDS_APPROVAL,
+    DENY,
+)
+
+from uuid import uuid4
 
 
 # Path to the local mock email dataset
@@ -143,6 +157,7 @@ SEARCH_EMAILS_CONTRACT = {
             }
         },
         "required": [],
+        "minProperties": 1,
         "additionalProperties": False
     },
     "output_schema": {
@@ -576,18 +591,168 @@ def get_categories(
 
 
 
-# MOCK STUB: Update categories
+# MOCK: Update categories using local mailbox memory
 def update_categories(
     action: str,
     message_ids: list[str],
     name: str | None,
-    target_id: str | None
+    target_id: str | None,
+    *,
+    state: RunState,
+    base_dir=RUNTIME_DIR
 ) -> dict:
-    # No changes are performed by this temporary stub
-    return ok({
-        "result": "blocked",
-        "reason": "MOCK STUB: Category updates are not implemented yet."
-    })
+
+    try:
+        # Load the current user's mailbox memory
+        memory = load_memory(state.user_id, base_dir)
+
+        # Prepare the requested action for the permission gate
+        requested_action = {
+            "action": action,
+            "message_ids": message_ids,
+            "name": name,
+            "target_id": target_id
+        }
+
+        # Check permissions before modifying memory
+        verdict, reason = authorize(
+            requested_action,
+            state,
+            memory
+        )
+
+        # Reject forbidden operations
+        if verdict == DENY:
+            return err(
+                "permission_denied",
+                reason
+            )
+
+        # Create a proposal when user approval is required
+        if verdict == NEEDS_APPROVAL:
+
+            proposal_action = (
+                "propose_sub"
+                if action == "propose_sub"
+                else "change_manual"
+            )
+
+            # Reuse an identical pending proposal
+            for existing in memory.proposals:
+                if (
+                    existing.status == "pending"
+                    and existing.action == proposal_action
+                    and existing.target_id == target_id
+                    and (existing.name or "").strip().casefold()
+                    == (name or "").strip().casefold()
+                    and set(existing.message_ids) == set(message_ids)
+                ):
+                    return ok({
+                        "result": "pending",
+                        "proposal_id": existing.id,
+                        "reason": "An identical proposal is already pending."
+                    })
+
+            proposal = Proposal(
+                id=f"p_{uuid4().hex}",
+                action=proposal_action,
+                message_ids=message_ids,
+                target_id=target_id,
+                name=name,
+                status="pending"
+            )
+
+            memory.proposals.append(proposal)
+
+            # Validate memory before saving
+            memory = MailboxMemory.model_validate(
+                memory.model_dump()
+            )
+
+            save_memory(memory, base_dir)
+
+            return ok({
+                "result": "pending",
+                "proposal_id": proposal.id,
+                "reason": reason
+            })
+
+        # Reject any unexpected permission verdict
+        if verdict != ALLOW:
+            return err(
+                "permission_denied",
+                "Unknown permission verdict."
+            )
+
+        # Create a new main category
+        if action == "open_main":
+
+            category = Category(
+                id=f"c_{uuid4().hex}",
+                name=name,
+                parent_id=None
+            )
+
+            memory.categories.append(category)
+
+            # Assign the related emails to the new category
+            for mid in message_ids:
+                memory.assignments[mid] = Assignment(
+                    category_id=category.id,
+                    manual=False
+                )
+
+        # Assign emails to an existing category
+        elif action == "assign":
+
+            for mid in message_ids:
+
+                current = memory.assignments.get(mid)
+
+                # Preserve existing assignments and manual flags
+                if (
+                    current is not None
+                    and current.category_id == target_id
+                ):
+                    continue
+
+                memory.assignments[mid] = Assignment(
+                    category_id=target_id,
+                    manual=False
+                )
+
+        # Fail closed for unexpected actions
+        else:
+            return err(
+                "permission_denied",
+                "The requested action cannot be executed directly."
+            )
+
+        # Validate the updated memory before saving
+        memory = MailboxMemory.model_validate(
+            memory.model_dump()
+        )
+
+        # Save the completed category update
+        save_memory(memory, base_dir)
+
+        return ok({
+            "result": "done",
+            "proposal_id": None,
+            "reason": None
+        })
+
+    except OSError as exc:
+        return err(
+            "data_error",
+            f"Failed to access mailbox data: {exc}"
+        )
+
+    except ValueError as exc:
+        return err(
+            "data_error",
+            f"Invalid mailbox data: {exc}"
+        )
 
 
 
@@ -667,6 +832,10 @@ def run_tool(
             base_dir=base_dir
         )
 
-    # Temporary dispatch for the remaining mock stub
+    # Execute the category update tool
     elif name == "update_categories":
-        return update_categories(**args)
+        return update_categories(
+            **args,
+            state=state,
+            base_dir=base_dir
+        )
