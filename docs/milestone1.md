@@ -79,7 +79,16 @@ The gap grows with the mailbox: at the last `user_a` email (e036) the context
 is 8765 chars (full), 5315 (notes), 1507 (last_n). **Conclusion:** `last_n`
 loses the older message that makes e023 a duplicate; `notes` is the smallest
 context that still answers correctly, so the agent uses `notes`.
-<!-- TODO (Loreen): add the Gemini run of the same question if done -->
+
+**Gemini run** (Colab, `gemini-3.5-flash-lite`, free tier, temperature 0, one
+run on 30.11.2026): same question, same contexts → full `e021` (yes), last_n
+`not a duplicate` (no), notes `e021` (yes) – the same answers as the mock.
+The agent with Gemini on the first 3 `user_a` emails (empty memory) reached the
+same final decisions as the mock (all stay in unclassified, fewer than 3
+distinct messages), but in more steps (4 / 6 / 9 vs 3 / 6 / 3) because it
+repeated identical tool calls. `gemini-3.8-flash` failed at that time (HTTP 503
+and read timeouts); the agent stopped those messages with `model_error` and
+continued.
 
 ## 4. Tools, validation and permissions
 

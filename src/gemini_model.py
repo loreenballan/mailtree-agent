@@ -27,7 +27,9 @@ from src.model import ContextSource, NotesContext
 from src.state import RUNTIME_DIR, RunState
 from src.tools import TOOL_CONTRACTS
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"   # override with env GEMINI_MODEL
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"   # override with env GEMINI_MODEL
+# Tried in Colab (free tier, 30.11.2026): gemini-3.5-flash-lite answered;
+# gemini-3.8-flash returned HTTP 503 / read timeouts at that time.
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 Transport = Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]]
