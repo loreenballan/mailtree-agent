@@ -75,6 +75,17 @@ class Proposal(BaseModel):
     target_id: str            # parent main (propose_sub) / new category (change_manual)
     name: str | None = None   # sub name (propose_sub only)
     status: Literal["pending", "approved", "rejected"] = "pending"
+    # Set by trusted code when the USER decides (CLI), never by the model:
+    approval_id: str | None = None   # one-time id of the approval (status "approved")
+    decided_at: str | None = None    # ISO time of the approval / rejection (audit)
+
+    @model_validator(mode="after")
+    def _check_decision(self) -> "Proposal":
+        if self.status == "pending" and (self.approval_id or self.decided_at):
+            raise ValueError("a pending proposal has no decision yet")
+        if self.approval_id and self.status != "approved":
+            raise ValueError("approval_id is only for an approved proposal")
+        return self
 
 
 def _default_categories() -> list[Category]:
@@ -294,6 +305,16 @@ class Context(BaseModel):
     @property
     def history_ids(self) -> list[str]:
         return [p.message_id for p in self.parts if p.kind == "history" and p.message_id]
+
+
+def history_before(emails: list[dict[str, Any]], email: dict[str, Any]) -> list[dict[str, Any]]:
+    """Earlier emails of the same mailbox (by date, then file order), oldest first.
+    These are the messages that already arrived when `email` arrives."""
+    order = {e["id"]: i for i, e in enumerate(emails)}
+    earlier = [e for e in emails
+               if e["mailbox"] == email["mailbox"] and e["id"] != email["id"]
+               and (e["date"], order[e["id"]]) < (email["date"], order[email["id"]])]
+    return sorted(earlier, key=lambda e: (e["date"], order[e["id"]]))
 
 
 def body_fingerprint(body: str) -> str:

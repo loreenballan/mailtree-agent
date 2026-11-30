@@ -137,3 +137,22 @@ def test_memory_rejects_sub_category_under_ads():
             Category(id=ADS_ID, name="פרסומות"),
             Category(id="s1", name="מבצעים", parent_id=ADS_ID),
         ])
+
+
+def test_proposal_decision_fields_are_optional_and_consistent(tmp_path):
+    from src.state import Proposal
+    p = Proposal(id="p1", action="propose_sub", message_ids=["e001"], target_id="c", name="x")
+    assert p.approval_id is None and p.decided_at is None          # old files still load
+
+    done = p.model_copy(update={"status": "approved", "approval_id": "a1",
+                                "decided_at": "2026-11-30T17:40:00+02:00"})
+    memory = MailboxMemory(user_id="user_a", proposals=[Proposal.model_validate(done.model_dump())])
+    save_memory(memory, tmp_path)
+    assert load_memory("user_a", tmp_path).proposals[0].approval_id == "a1"
+
+    with pytest.raises(ValueError):          # approval id on a pending proposal
+        Proposal(id="p2", action="propose_sub", message_ids=["e001"], target_id="c",
+                 name="x", approval_id="a2")
+    with pytest.raises(ValueError):          # approval id on a rejected proposal
+        Proposal(id="p3", action="propose_sub", message_ids=["e001"], target_id="c",
+                 name="x", status="rejected", approval_id="a3")

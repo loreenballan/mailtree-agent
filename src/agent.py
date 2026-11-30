@@ -9,6 +9,11 @@ Lesson 1/2 rules applied here:
   apply_event), step budget per run (150), model failure.
 - user_id comes from the session (CLI / test), never from the model.
 
+Approvals: when update_categories returns ok + "pending" + proposal_id, the
+write was NOT done. The agent records the proposal in RunState
+(pending_proposals) and the trace, and the model goes on (usually to final).
+Only the user approves (CLI); there is no tool for the model to approve.
+
 Retries after a transient tool failure are done inside run_tool (tools.py,
 Hadeel), so the agent does not retry a second time.
 """
@@ -44,6 +49,11 @@ class MessageResult(BaseModel):
     outcome: str                      # final / clarify / stopped
     text: str = ""                    # answer, question or stop reason
     trace: list[dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def pending(self) -> list[str]:
+        """Proposal ids that wait for the user after this message."""
+        return [p.id for p in self.state.pending_proposals]
 
 
 # ---------------------------------------------------------------------------
@@ -123,10 +133,54 @@ def run_message(
             latency_ms = round((time.perf_counter() - started) * 1000)
             status = "executed"
 
+        if decision.name == "update_categories" and status == "executed":
+            result = _check_write_result(result, decision.args)
+
         state = apply_event(state, "tool_result",
                             {"tool": decision.name, "args": decision.args, "result": result})
+        proposal_id = _pending_id(decision.name, result)
+        if proposal_id is not None:
+            # Approvals flow: the write was NOT done; it waits for the user.
+            # The id comes from the tool (code), never from the model.
+            state = apply_event(state, "proposal", _proposal(proposal_id, decision.args))
         trace.append(_record(state, status, tool=decision.name, args=decision.args,
                              result=result, latency_ms=latency_ms))
+
+
+# ---------------------------------------------------------------------------
+# Approvals flow (update_categories -> pending + proposal_id)
+# ---------------------------------------------------------------------------
+_PROPOSAL_ACTION = {"propose_sub": "propose_sub", "assign": "change_manual"}
+
+
+def _check_write_result(result: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    """A "pending" write must carry a proposal_id from the tool and be an action
+    that can wait for approval. Anything else is not trusted."""
+    if result.get("status") != "ok":
+        return result
+    data = result.get("data") or {}
+    if data.get("result") != "pending":
+        return result
+    pid = data.get("proposal_id")
+    if not isinstance(pid, str) or not pid:
+        return err("invalid_tool_result", "pending result without a proposal_id")
+    if args.get("action") not in _PROPOSAL_ACTION:
+        return err("invalid_tool_result", f"action {args.get('action')!r} cannot be pending")
+    return result
+
+
+def _pending_id(tool: str, result: dict[str, Any]) -> str | None:
+    if tool != "update_categories" or result.get("status") != "ok":
+        return None
+    data = result.get("data") or {}
+    return data.get("proposal_id") if data.get("result") == "pending" else None
+
+
+def _proposal(proposal_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    return {"id": proposal_id, "action": _PROPOSAL_ACTION[args["action"]],
+            "message_ids": list(args["message_ids"]), "target_id": args["target_id"],
+            "name": args.get("name") if args["action"] == "propose_sub" else None,
+            "status": "pending"}
 
 
 def _stopped(state: RunState, trace: list[dict[str, Any]]) -> MessageResult:
@@ -146,7 +200,26 @@ def _record(state: RunState, decision: str, **fields: Any) -> dict[str, Any]:
         record["status"] = result["status"]
         if result["status"] == "error":
             record["error_type"] = result["error"]["type"]
+            record["error_message"] = result["error"]["message"]
+        elif fields.get("tool") in ("search_emails", "get_categories"):
+            record["observation"] = _observation(fields["tool"], result.get("data") or {})
+        elif fields.get("tool") == "update_categories":
+            data = result.get("data") or {}
+            record["write"] = data.get("result")          # done / pending
+            if data.get("proposal_id"):
+                record["proposal_id"] = data["proposal_id"]
+            if data.get("reason"):
+                record["reason"] = data["reason"]
     return record
+
+
+def _observation(tool: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Short summary of what a read tool returned (the full result is in RunState)."""
+    if tool == "search_emails":
+        return {"found": [e.get("id") for e in data.get("emails", [])]}
+    assigned = [a for a in data.get("assignments", []) if a.get("category_id") != "unclassified"]
+    return {"categories": [c.get("id") for c in data.get("categories", [])],
+            "assigned_messages": len(assigned)}
 
 
 def _short(exc: ValidationError) -> str:
