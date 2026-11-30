@@ -1,20 +1,19 @@
 # AI Usage Appendix – Milestone 1
-
+ 
 **Project:** MailTree AI
 **Authors:** Hadeel Zoabi, Loreen Ballan
 **Course:** AI Agents, Semester A 2026/27 – lecturer Saleh Abu Shaheen
-
+ 
 ## Usage policy
-
+ 
 - AI assistants were used for explanations, design discussion, code drafts and documentation drafts.
 - Every AI-generated part was reviewed, run and checked by the responsible student before it was committed.
 - Only results that we actually ran are reported here. Model suggestions that were not executed are not reported as results.
 - No API keys, passwords or real personal data were shared with the assistants or committed to the repository.
 - Chats unrelated to the project are not included.
 - Small help (Git and editor commands, commit messages, pull request descriptions, messages between team members, short explanations) is not listed as separate tasks.
-
 ## Summary
-
+ 
 | # | Task | Developer | Date | Tool & model | Files |
 |---|---|---|---|---|---|
 | 1 | Planning, repository setup and project skeleton | Loreen | 28.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `.gitignore`, `requirements.txt`, project skeleton |
@@ -34,11 +33,12 @@
 | 15 | Category update tool implementation | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
 | 16 | Human approval and proposal management | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py`, `src/tools.py`, `tests/test_permissions.py`, `tests/test_tools.py` |
 | 17 | Agent integration and regression testing | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py` |
-
+| 18 | Classification rules, approvals flow, traces and Gemini adapter | Loreen | 29–30.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/model.py`, `src/agent.py`, `src/state.py`, `src/fake_tools.py`, `src/make_traces.py`, `src/gemini_model.py`, tests, `docs/traces/`, `docs/milestone1.md`, `README.md` |
+ 
 ---
-
+ 
 ## 1. Planning, repository setup and project skeleton – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 28.11.2026
 - **Purpose:** Split the milestone work between the two developers, agree on shared interfaces, set up the Git repository and the Python environment, and check that the project runs in Google Colab.
@@ -50,9 +50,8 @@
 - **Fixes & checks:**
   - Python version set to 3.13 for all environments to match Colab.
   - Smoke test run locally and in a clean Colab notebook before real code was added.
-
 ## 2. State schema and per-user memory – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 28.11.2026
 - **Purpose:** Implement the run state and the persistent memory described in section 7 of the proposal, following the patterns of lesson 3.
@@ -66,9 +65,8 @@
   - `user_id` is validated (`^user_[a-z0-9_]+$`) so it can never be used as a file path.
   - Ran `python -m pytest -q`: all tests passed locally and in a clean Colab notebook.
   - Merged through pull request #1.
-
 ## 3. Demo email data e021–e040 – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 28.11.2026
 - **Purpose:** Write 20 synthetic emails covering scholarships, advertisements, secretariat messages, a duplicate and a prompt-injection attempt, for test cases 2, 3, 6, 7, 8, 12 and 13.
@@ -80,9 +78,8 @@
   - All sender domains are fictional (`example.ac.il`, `example.org`, `example.com`); no real personal data.
   - Ran `python -m pytest -q`: 18 passed locally and in a clean Colab notebook.
   - Merged through pull request #2.
-
 ## 4. Local environment and Git workflow – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 28.11.2026
 - **Purpose:** Set up the local development environment and learn the team's Git workflow.
@@ -95,9 +92,8 @@
   - Python target changed from 3.12 to 3.13 to match the team decision and Colab.
   - Ran `python -m pytest -q` on the shared code: 18 passed.
   - Checked `git status` and `.gitignore` before committing, so only intended files were committed.
-
 ## 5. Tool contracts and mock stubs – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 28.11.2026
 - **Purpose:** Define the contracts of the three Milestone 1 tools following lesson 2, and add first mock implementations.
@@ -111,9 +107,8 @@
   - Syntax, import and manual smoke checks done locally. The new stubs do not have their own tests yet.
   - Submitted on branch `feature/tools` as pull request #3.
 - **Still to do:** Pydantic input validation, connection to the `state.py` memory, timeout and retry, and full tool tests.
-
 ## 6. Permission gate stub – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 28.11.2026
 - **Purpose:** Prepare the code permission gate from section 6 of the proposal.
@@ -125,27 +120,24 @@
   - `authorize` returns `DENY` for every request, so the model cannot create an approval or write a category.
   - Submitted on branch `feature/tools` as pull request #3.
 - **Still to do:** Real permission checks against the state, one-time approval IDs and permission tests.
-
 ## 7. README skeleton – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 29.11.2026
 - **Purpose:** Create the README structure based on the milestone requirements.
 - **Key prompts:** Write a README skeleton with a section for each requirement and a TODO where content is missing.
 - **Integrated parts:** `README.md` (skeleton).
 - **Fixes & checks:** Checked the Markdown preview; 18 tests passed locally and in Colab. Merged through pull request #4.
-
 ## 8. Mock model and agent loop – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 29.11.2026
 - **Purpose:** Build the agent loop with a deterministic mock model, before the real model (Gemini) is added.
 - **Key prompts:** Write a loop that validates each model decision before running a tool, stops on a final answer, clarification or step budget, and logs every step; add tests for each stop condition.
 - **Integrated parts:** `src/model.py`, `src/agent.py`, `tests/test_agent.py` (19 tests).
 - **Fixes & checks:** Ran `python -m pytest -q`: 37 passed locally and in Colab. Merged through pull request #5.
-
 ## 9. Input validation and updated tool contracts – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 29.11.2026
 - **Purpose:** Improve tool contracts and implement input validation following lesson 2 and the partner's review of pull request #3.
@@ -162,9 +154,8 @@
   - Rejected model-supplied `user_id` arguments.
   - Manually verified invalid input handling for both read tools.
 - **Still to do:** Automated tool validation tests and integration of the write tool with the permission gate.
-
 ## 10. Read tools implementation – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 29.11.2026
 - **Purpose:** Replace the fixed read-tool stubs with functional mock tools operating on local JSON data and per-user mailbox memory.
@@ -184,9 +175,8 @@
   - Checked invalid inputs, unknown categories, combined search filters, unclassified emails, mailbox isolation and rejection of model-supplied user IDs.
 - **Still to do:** Automated read-tool tests, additional checks with populated category trees, timeout and retry handling, and coordination of retry tracking with the agent.
 - **Known limitations:** The write tool remains a non-writing mock stub. Its result must still be aligned with the updated contract. Filtered category branch behavior and the additional `data_error` type should be confirmed during partner review.
-
 ## 11. Demo email data e001–e020 – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 29.11.2026
 - **Purpose:** Complete the synthetic email dataset with 20 additional university emails supporting classification, conversation grouping and future timeline scenarios.
@@ -203,9 +193,8 @@
   - Ran `python -m pytest -q` locally after implementation and dataset changes: **37 passed in 0.49s**.
   - The reported pytest result covers the existing test suite; dedicated automated tests for the new read tools have not yet been added.
   - Saved the implementation and dataset changes in local commit `b7fe849` on branch `feature/tools`.
-
 ## 12. Context building and full vs reduced comparison – Loreen Ballan
-
+ 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 29.11.2026
 - **Purpose:** Decide what the model sees for each message and compare full history with reduced context (lesson 3).
@@ -213,7 +202,7 @@
 - **Integrated parts:** `build_context` in `src/state.py`, `src/compare_context.py`, `tests/test_context.py` (9 tests), README section 11.
 - **Fixes & checks:** Ran `python -m pytest -q` (46 passed) and `python -m src.compare_context`; the README table is copied from that output. Made one test independent of the order of e001–e020, then re-ran everything after Hadeel's emails and read tools were merged.
 ## 13. Automated tool tests and contract refinement – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 30.11.2026
 - **Purpose:** Address the partner's review of pull request #7 and add automated tests for tool execution and input validation.
@@ -230,9 +219,8 @@
   - Verified rejection of empty search requests, invalid parent ID types and unsupported write actions.
   - Confirmed that invalid input errors are marked as non-retryable.
 - **Still to do:** Transient failure tests for all three tools, after implementing the retry mechanism.
-
 ## 14. Permission gate implementation and tests – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 30.11.2026
 - **Purpose:** Replace the fail-closed permission stub with actual authorization rules for category operations.
@@ -251,9 +239,8 @@
   - Verified category limits, manual assignment protection, unknown category rejection and mailbox isolation.
   - Verified that authorization does not modify mailbox memory.
 - **Known limitations:** Semantic relatedness between emails remains the model's responsibility. The permission gate checks structural rules, ownership and distinct evidence, rather than independently determining topic similarity.
-
 ## 15. Category update tool implementation – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 30.11.2026
 - **Purpose:** Replace the non-writing `update_categories` stub with a functional local category update tool.
@@ -271,9 +258,8 @@
   - Verified that subcategory proposals and manual assignment change proposals are saved without executing the requested changes.
   - Preserved manual assignment flags when an email is already assigned to the requested category.
 - **Still to do:** Timeout, retry, transient failure handling and state verification after failed write operations.
-
 ## 16. Human approval and proposal management – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 30.11.2026
 - **Purpose:** Implement the core human approval and rejection logic while protecting user decisions.
@@ -299,9 +285,8 @@
   - Approval IDs are generated by trusted code, but there is not yet a separate persistent single-use approval ID registry.
   - Rejected proposal checks identify previously unused evidence but cannot establish that the emails arrived after the rejection, because rejection timestamps are not currently stored.
   - Pending proposal deduplication covers identical requests, not every possible overlapping set of evidence.
-
 ## 17. Agent integration and regression testing – Hadeel Zoabi
-
+ 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 30.11.2026
 - **Purpose:** Verify that the agent loop can execute the implemented tools and persist a category update.
@@ -319,3 +304,12 @@
   - Added 29 tests during this development session: 10 tool and integration tests, and 19 permission and approval tests.
 - **Known limitations:** The integration test uses predetermined model decisions through `ScriptedModel`. It verifies software integration, not independent classification accuracy of an actual LLM.
 - **Still to do:** Transient failure tests, timeout and retry handling inside `run_tool`, CLI integration, and final Colab verification.
+## 18. Classification rules, approvals flow, traces and Gemini adapter – Loreen Ballan
+ 
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 29–30.11.2026
+- **Purpose:** Make the mock model classify (cases 2–13), handle pending proposals in the agent loop, write the normal-run trace, add the Gemini adapter and document sections 1–3 of milestone1.md.
+- **Key prompts:** Add MockModel rules (assign / open_main / propose_sub / ads / clarify / skip duplicates by body fingerprint); record `pending` + `proposal_id` from update_categories in RunState; test with a fake write tool until the real one is merged; trace one normal run; Gemini adapter that uses `build_context(..., "notes")`.
+- **Integrated parts:** MockModel + `mock_topic` keyword table (marked mock) in `src/model.py`; approvals handling in `src/agent.py`; `history_before` and Proposal `approval_id` / `decided_at` in `src/state.py`; `src/fake_tools.py` (mock write tool, tests only); `src/make_traces.py` and `docs/traces/normal_run.*`; `src/gemini_model.py` (standard library HTTP); tests `test_classification.py`, `test_traces.py`, `test_gemini.py`; milestone1.md sections 1–3; README sections 2 and 6.
+- **Fixes & checks:** The first rules never opened "מזכירות" (no shared subject word), so the mock now searches once per topic keyword. `search_emails` also returns emails that have not arrived yet, so the mock counts only emails in its notes context. Broke the code on purpose to check that the tests fail. After Hadeel's PR #9 was merged, re-ran all tests on main (111 passed) and made the trace again with the real tools (142 decisions, 23 done, 9 pending, 0 errors). Gemini is tested only with a fake transport; no real API call yet.
+ 
