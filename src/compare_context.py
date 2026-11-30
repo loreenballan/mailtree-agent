@@ -24,6 +24,7 @@ from src.state import (
     RunState,
     body_fingerprint,
     build_context,
+    history_before,
 )
 
 EMAILS_PATH = Path(__file__).resolve().parent.parent / "data" / "emails.json"
@@ -31,15 +32,6 @@ EMAILS_PATH = Path(__file__).resolve().parent.parent / "data" / "emails.json"
 QUESTION_ID = "e023"
 EXPECTED = "e021"
 USER = "user_a"
-
-
-def history_before(emails: list[dict[str, Any]], email: dict[str, Any]) -> list[dict[str, Any]]:
-    """Earlier emails of the same mailbox (by date, then file order), oldest first."""
-    order = {e["id"]: i for i, e in enumerate(emails)}
-    earlier = [e for e in emails
-               if e["mailbox"] == email["mailbox"] and e["id"] != email["id"]
-               and (e["date"], order[e["id"]]) < (email["date"], order[email["id"]])]
-    return sorted(earlier, key=lambda e: (e["date"], order[e["id"]]))
 
 
 def mock_answer_duplicate(context: Context, email: dict[str, Any]) -> str | None:

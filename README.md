@@ -43,9 +43,12 @@ mailtree-agent/
 │   ├── state.py         # RunState, MailboxMemory, apply_event, load/save memory, context building
 │   ├── tools.py         # tool contracts + run_tool (search_emails, get_categories, update_categories)
 │   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY
-│   ├── model.py         # model adapter: mock (default) and Gemini
-│   ├── agent.py         # agent loop, function calling, stop conditions, traces
+│   ├── model.py         # decision format, MockModel (default), get_model()
+│   ├── gemini_model.py  # Gemini adapter (optional, needs a key)
+│   ├── agent.py         # agent loop, approvals (pending), stop conditions, traces
 │   ├── compare_context.py  # full vs reduced context comparison (section 11)
+│   ├── make_traces.py   # writes docs/traces/ (python -m src.make_traces)
+│   ├── fake_tools.py    # MOCK write tool for tests until update_categories is merged
 │   └── cli.py           # terminal interface (tree, pending proposals, approve/reject)
 ├── tests/               # pytest tests per module
 ├── data/
@@ -90,12 +93,17 @@ All tests run with the **mock model** and need no API key and no network.
 
 ## 6. Model: mock vs Gemini
 
-- **Default: mock model.** Deterministic, no key, used by all tests.
-- **Gemini (optional):** the notebook reads the API key from Colab Secrets.
-  - Secret name: `GEMINI_API_KEY` <!-- TODO: confirm exact secret name -->
-  - Turn on "Notebook access" for this secret in the demo notebook only.
-  - Free tier only; temperature = 0.
-  <!-- TODO (01.12, Loreen): model name, how to switch mock ↔ Gemini -->
+- **Default: `MockModel`.** Deterministic classification rules (topic from fixed
+  subject keywords), no key, used by all tests. `get_model("mock")`.
+- **Gemini (optional):** `get_model("gemini")` (`src/gemini_model.py`).
+  - Key: environment variable / Colab Secret `GEMINI_API_KEY` <!-- TODO: confirm exact secret name -->.
+    Turn on "Notebook access" for this secret in the demo notebook only.
+  - Model: `gemini-2.5-flash` by default; change with env `GEMINI_MODEL`.
+  - Free tier only; temperature = 0; function calling with the 3 tool
+    contracts (+ `final_answer`, `ask_clarification`).
+  - Context: `build_context(..., "notes")` (section 11).
+  - Standard library HTTP (`urllib`), so no extra package is needed.
+  - Without a key, `get_model("gemini")` stops with a clear error; use the mock.
 
 ## 7. Tools
 

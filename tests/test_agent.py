@@ -67,11 +67,10 @@ def test_mock_model_is_deterministic():
     assert strip(a.trace) == strip(b.trace)
 
 
-def test_mock_search_uses_subject_and_thread_of_the_email():
+def test_mock_search_uses_the_topic_keyword():
     runner = CountingRunner()
     run_message(EMAIL, "user_a", MockModel(), tool_runner=runner)
-    assert runner.calls[1] == ("search_emails",
-                               {"subject": EMAIL["subject"], "thread_id": "t21"}, "user_a")
+    assert runner.calls[1] == ("search_emails", {"subject": "מלג"}, "user_a")
 
 
 # ---------------------------------------------------------------------------
