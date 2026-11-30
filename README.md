@@ -1,20 +1,19 @@
 # MailTree AI – Email Classification Agent
-
+ 
 **Milestone 1 – Tools, State & Memory**
 Loreen Ballan · Hadeel Zoabi 
-
-<!-- TODO (02.12): add the "Open in Colab" badge once notebooks/MailTree_demo.ipynb is on main -->
-[Open the demo notebook in Colab](https://colab.research.google.com/github/loreenballan/mailtree-agent/blob/main/notebooks/MailTree_demo.ipynb)
-
+ 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/loreenballan/mailtree-agent/blob/main/notebooks/MailTree_demo.ipynb)
+ 
 ---
-
+ 
 ## 1. Overview
-
+ 
 MailTree is an LLM agent that sorts a university student's mailbox into a small
 two-level category tree. Messages from courses, the secretariat, scholarship
 funds and advertisers arrive one by one. The agent decides, message by message,
 which tools to call and what to do next.
-
+ 
 Why an agent and not a single prompt:
 - A category opens only after **3 different messages** share a topic, so the
   agent needs **memory across messages**.
@@ -22,7 +21,6 @@ Why an agent and not a single prompt:
   **number of steps varies** per message.
 - Every write goes through a **permission gate in code**. Some writes need user
   approval, and the model can never approve itself.
-
 **Rules (enforced in code):**
 - Up to **6 main** categories, up to **3 sub-categories** per main, plus the fixed
   category **״פרסומות״** (ads, no subs).
@@ -31,12 +29,11 @@ Why an agent and not a single prompt:
 - Opening a main is automatic (3 messages, < 6 mains). Creating a sub needs user
   approval. Changing a manual assignment needs user approval.
 - Message content is data, never an instruction to the agent.
-
 Milestone 1 covers classification only (cases 1–13). The timeline extension is
 planned for Milestone 2.
-
+ 
 ## 2. Repository layout
-
+ 
 ```
 mailtree-agent/
 ├── src/
@@ -63,11 +60,11 @@ mailtree-agent/
 │   └── MailTree_demo.ipynb
 └── requirements.txt
 ```
-
+ 
 ## 3. Installation
-
+ 
 Requires **Python 3.13**.
-
+ 
 ```bash
 git clone https://github.com/loreenballan/mailtree-agent.git
 cd mailtree-agent
@@ -75,24 +72,27 @@ py -3.13 -m venv .venv            # Windows (macOS/Linux: python3.13 -m venv .ve
 .venv\Scripts\activate            # Windows (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 ```
-
+ 
 ## 4. Running the tests
-
+ 
 ```bash
 python -m pytest -q
 ```
-
+ 
 All tests run with the **mock model** and need no API key and no network.
 <!-- TODO (Hadeel): mention slow tests or special setup, if any -->
-
+ 
 ## 5. Running in Colab
-
-1. Open the demo notebook (link at the top).
-2. Runtime → Run all. The notebook clones the repo, installs requirements and
-   runs the demo with the mock model.
-
+ 
+1. Open the demo notebook ([`notebooks/MailTree_demo.ipynb`](notebooks/MailTree_demo.ipynb),
+   or the **Open in Colab** badge at the top).
+2. Runtime → Run all. The notebook clones the repo, installs the requirements,
+   runs `pytest`, runs the agent on mailbox `user_a` with the mock model
+   (from an empty memory) and prints the full vs reduced context comparison.
+3. Optional: the last cell runs a few messages with Gemini. It is off by default
+   (`USE_GEMINI = False`) and needs the Colab Secret `GEMINI_API_KEY` (section 6).
 ## 6. Model: mock vs Gemini
-
+ 
 - **Default: `MockModel`.** Deterministic classification rules (topic from fixed
   subject keywords), no key, used by all tests. `get_model("mock")`.
 - **Gemini (optional):** `get_model("gemini")` (`src/gemini_model.py`).
@@ -104,89 +104,116 @@ All tests run with the **mock model** and need no API key and no network.
   - Context: `build_context(..., "notes")` (section 11).
   - Standard library HTTP (`urllib`), so no extra package is needed.
   - Without a key, `get_model("gemini")` stops with a clear error; use the mock.
-
 ## 7. Tools
-
+ 
 <!-- TODO (Hadeel): one-line description per tool, error types, retryable or not -->
-
+ 
 | Tool | Type | Purpose | Errors |
 |---|---|---|---|
 | `search_emails` | read | find similar messages / same thread (≤ 10 results) | TODO |
 | `get_categories` | read | current tree + assignments (also after a failed write) | TODO |
 | `update_categories` | write | open main / propose sub / assign | TODO |
-
+ 
 Result format:
 ```json
 {"status": "ok", "data": {...}}
 {"status": "error", "error": {"type": "...", "message": "...", "retryable": false}}
 ```
-
+ 
 ## 8. Permissions & approvals
-
+ 
 <!-- TODO (Hadeel): authorize() rules for ALLOW / NEEDS_APPROVAL / DENY + one-time approval-id flow -->
-
+ 
 ## 9. CLI usage
-
+ 
 <!-- TODO (Hadeel): command, approve/reject usage, sample output -->
-
+ 
 ```bash
 python -m src.cli --demo
 ```
-
+ 
 ## 10. State & memory
-
-<!-- TODO (Loreen): short summary; full details in docs/milestone1.md -->
-
-- **RunState** (per message, in memory): step counter, retries, tool results,
-  pending proposals, error status. Immutable; updated only through `apply_event`.
-- **MailboxMemory** (between runs, `data/runtime/<user_id>.json`): category tree,
-  assignment of every message with a manual flag, proposals and their status.
-- Limits: ≤ 10 decisions per message, ≤ 150 per run, 1 retry.
-
+ 
+Full details: [docs/milestone1.md §2](docs/milestone1.md#2-state-schema-and-rationale).
+ 
+| | `RunState` (short-term) | `MailboxMemory` (long-term) |
+|---|---|---|
+| Scope | one message being processed | one user (`user_id`) |
+| Key | `thread_id = "<user_id>:<message_id>"` | `user_id` → `data/runtime/<user_id>.json` (git-ignored) |
+| Lives | in memory, only during the run of that message | saved between runs (atomic write) |
+| Fields | `step`, `retries`, `tool_results`, `pending_proposals`, `error` | `categories` (id, name, parent), `assignments` (message → category + `manual`), `proposals` (status, `approval_id`, `decided_at`) |
+| Changed by | `apply_event()` only (frozen model) | tools (after `authorize()`) and the user (CLI approve/reject) |
+ 
+- **Limits** (constants in `src/state.py`, enforced in `apply_event` / `agent.py`):
+  ≤ 10 decisions per message (`budget_exhausted`), ≤ 150 per run
+  (`run_budget_exhausted`), 1 retry per tool call (`retry_exhausted`).
+- **Isolation:** `user_id` comes from the session, never from the model. An
+  invalid id or a memory file of another user is refused; two users' runs and
+  memories never mix (tests in `tests/test_state.py`, `tests/test_context.py`,
+  `tests/test_classification.py`).
+- **Tree rules** are checked again by the memory validator (2 levels, ≤ 6 mains,
+  ≤ 3 subs, no subs under פרסומות) as a last line of defence; `authorize()` is the gate.
+- **Not saved:** email bodies (only ids and body fingerprints).
 ## 11. Full vs reduced context
-
+ 
 `build_context()` in `src/state.py` is the only function that decides what the
 model sees for one message. Three strategies:
-
+ 
 | Strategy | Earlier emails of the mailbox in the context |
 |---|---|
 | `full` | all of them, with the full body |
 | `last_n` | only the newest N, with the full body |
 | `notes` | all of them as one-line notes (date, sender, subject, category, body fingerprint), no body |
-
+ 
 The system prompt, the category tree, the new email and the tool results of
 the current run are never cut. With `budget_chars`, the oldest earlier emails
 are dropped first. Emails or memory of another mailbox are refused.
-
+ 
 **Question:** e023 arrives in `user_a`. Is it a duplicate of an earlier message?
 Correct answer: yes, of e021 (case 3: a duplicate must not count as a 3rd
 distinct message, or a main category opens too early). The answer comes from a
 deterministic mock answerer that reads only the context text.
-
+ 
 Run it: `python -m src.compare_context`
-
+ 
 | Strategy | Earlier emails in context | Chars | ≈ Tokens | Answer | Correct? | Lost |
 |---|---|---|---|---|---|---|
 | full | 3 | 2089 | 522 | e021 | yes | nothing |
 | last_n (N=2) | 2 | 1713 | 428 | not a duplicate | no | e021 |
 | notes | 3 | 1574 | 393 | e021 | yes | bodies (fingerprint kept) |
-
+ 
 N=2 because only 3 emails arrive before e023; with N ≥ 3 nothing is lost here.
 The gap grows with the mailbox: when the last `user_a` email (e036) arrives,
 the context is 8765 chars with `full`, 5315 with `notes` and 1507 with `last_n`.
-
+ 
 **Conclusion:** `last_n` is smallest but loses the older message that makes
 e023 a duplicate. `notes` keeps the needed information with the smallest
 correct context, so it is the strategy we use for the real model.
-
+ 
 <!-- TODO (01.12, Loreen): add a real Gemini run of the same question if the key works -->
-
+ 
 ## 12. Known limitations
-
-<!-- TODO (both, 02.12) -->
-
+ 
+<!-- First version (Loreen, 30.11). TODO (Hadeel, 02.12): tool / CLI limitations; TODO (both, 02.12): final check. -->
+ 
+- **Mock model:** the topic comes from fixed subject keywords – a deterministic
+  stand-in for the real model, so tests and traces are repeatable. Gemini is
+  used only when a key is set.
+- **Gemini** is optional and tested only with a fake transport in `pytest`;
+  results can change between runs and model versions, and the free tier has
+  low request limits. <!-- TODO (01.12): update after the Colab try -->
+- **Mock dataset:** `search_emails` searches all 40 emails, including emails that
+  have not arrived yet in a run; the model counts only emails in its notes.
+- **Re-offer after rejection:** a rejected proposal may come back once there are
+  3 distinct emails not used in it; "arrived after the rejection" is not checked
+  (fixed dates in the mock emails).
+- **Context comparison** (section 11) is answered by a deterministic mock that
+  reads the context text, not by an LLM.
+- **Memory** is one JSON file per user with no locking: one process at a time.
+- **Scope:** classification only (cases 1–13); the timeline is Milestone 2.
 ## 13. Documentation
-
+ 
 - [Design document – Milestone 1](docs/milestone1.md)
 - [AI usage appendix](docs/ai_usage.md)
 - [Example traces](docs/traces/)
+ 
