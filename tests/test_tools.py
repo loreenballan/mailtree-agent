@@ -6,6 +6,9 @@ data isolated from the real mailbox memory.
 from src.agent import run_message, FINAL
 from src.model import ScriptedModel
 import src.tools as tools
+from threading import Event
+import multiprocessing
+import time
 
 from src.state import (
     RunState,
@@ -29,6 +32,33 @@ def _make_state() -> RunState:
         user_id="user_a",
         message_id="e001"
     )
+
+def _slow_write_worker(
+    connection,
+    name,
+    args,
+    state,
+    base_dir
+):
+    """Simulate a worker that attempts a delayed persistent write."""
+
+    try:
+        # Notify the parent that execution has started
+        connection.send("started")
+
+        # Simulate a slow operation before saving
+        time.sleep(1)
+
+        memory = load_memory(state.user_id, base_dir)
+
+        memory.categories.append(
+            Category(id="c_late", name="Late Category")
+        )
+
+        save_memory(memory, base_dir)
+
+    finally:
+        connection.close()
 
 def test_search_emails_valid_input(tmp_path):
     """Search returns unclassified emails from the current mailbox."""
@@ -641,30 +671,50 @@ def test_agent_classification_integration(tmp_path):
     ]
 
 
+
 def test_tool_execution_timeout(tmp_path, monkeypatch):
-    """Return a retryable error when tool execution exceeds its deadline."""
+    """Return a retryable timeout when a read tool is too slow."""
 
     state = _make_state()
 
-    # Force an immediate timeout without waiting ten seconds
+    release_worker = Event()
+    worker_finished = Event()
+
+    def slow_read(name, args, state, base_dir):
+        try:
+            release_worker.wait(timeout=2)
+            return tools.ok({})
+        finally:
+            worker_finished.set()
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_tool_once",
+        slow_read
+    )
+
     monkeypatch.setattr(
         tools,
         "TOOL_TIMEOUT_SECONDS",
-        0
+        0.05
     )
 
-    # Execute a valid tool request with the shortened timeout
-    result = tools._execute_with_timeout(
-        "get_categories",
-        {"parent_id": None},
-        state,
-        tmp_path
-    )
+    try:
+        result = tools._execute_with_timeout(
+            "get_categories",
+            {"parent_id": None},
+            state,
+            tmp_path
+        )
 
-    # Verify the structured timeout error
-    assert result["status"] == "error"
-    assert result["error"]["type"] == "timeout"
-    assert result["error"]["retryable"] is True
+        assert result["status"] == "error"
+        assert result["error"]["type"] == "timeout"
+        assert result["error"]["retryable"] is True
+
+    finally:
+        release_worker.set()
+        assert worker_finished.wait(timeout=2)
+
 
 
 def test_state_check_main_already_applied(tmp_path):
@@ -1587,3 +1637,135 @@ def test_attempts_in_all_tool_contracts():
             assert {
                 "state_check", "applied"
             } == set(variants[2]["required"])
+
+
+def test_write_process_timeout(tmp_path, monkeypatch):
+    """Verify that write execution supports process timeouts."""
+
+    state = _make_state()
+
+    monkeypatch.setattr(
+        tools,
+        "TOOL_TIMEOUT_SECONDS",
+        0
+    )
+
+    result = tools._execute_write_with_timeout(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "timeout"
+    assert result["error"]["retryable"] is True
+
+
+def test_tool_execution_routing(tmp_path, monkeypatch):
+    """Route read tools to threads and write tools to processes."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_read(name, args, state, base_dir):
+        calls.append(("read", name))
+        return tools.ok({})
+
+    def fake_write(name, args, state, base_dir):
+        calls.append(("write", name))
+        return tools.ok({})
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_read_with_timeout",
+        fake_read
+    )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_write_with_timeout",
+        fake_write
+    )
+
+    for name in (
+        "search_emails",
+        "get_categories",
+        "update_categories"
+    ):
+        tools._execute_with_timeout(
+            name, {}, state, tmp_path
+        )
+
+    assert calls == [
+        ("read", "search_emails"),
+        ("read", "get_categories"),
+        ("write", "update_categories")
+    ]
+
+
+def test_slow_write_process_cannot_save_after_termination(tmp_path):
+    """Ensure a terminated worker cannot perform a late write."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    context = multiprocessing.get_context("spawn")
+
+    parent_conn, child_conn = context.Pipe(duplex=False)
+
+    process = context.Process(
+        target=_slow_write_worker,
+        args=(
+            child_conn,
+            "update_categories",
+            {},
+            state,
+            tmp_path
+        )
+    )
+
+    try:
+        process.start()
+        child_conn.close()
+
+        # Confirm that the worker actually started
+        assert parent_conn.poll(5)
+        assert parent_conn.recv() == "started"
+
+        # Simulate expiration of the execution deadline
+        process.terminate()
+        process.join(timeout=5)
+
+        # Verify that execution has stopped
+        assert not process.is_alive()
+        assert process.exitcode is not None
+
+        after = load_memory(
+            state.user_id, tmp_path
+        ).model_dump(mode="json")
+
+        # Verify that no delayed write was persisted
+        assert after == before
+
+    finally:
+        if process.pid is not None:
+            if process.is_alive():
+                process.kill()
+                process.join()
+
+            process.close()
+
+        parent_conn.close()
+        child_conn.close()

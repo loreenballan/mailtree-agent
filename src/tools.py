@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Literal
 import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import (
     BaseModel,
@@ -920,7 +921,7 @@ def _tool_worker(
         connection.close()
 
 
-def _execute_with_timeout(
+def _execute_write_with_timeout(
     name: str,
     args: dict,
     state: RunState,
@@ -985,6 +986,83 @@ def _execute_with_timeout(
         # Release communication resources
         parent_conn.close()
         child_conn.close()
+
+
+def _execute_read_with_timeout(
+    name: str,
+    args: dict,
+    state: RunState,
+    base_dir
+) -> dict:
+
+    """Execute a read-only tool without process startup overhead."""
+
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    try:
+        future = executor.submit(
+            _execute_tool_once,
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+        return future.result(
+            timeout=TOOL_TIMEOUT_SECONDS
+        )
+
+    except TimeoutError:
+        return err(
+            "timeout",
+            f"Tool execution exceeded {TOOL_TIMEOUT_SECONDS} seconds.",
+            retryable=True
+        )
+
+    except Exception as exc:
+        return err(
+            "tool_failed",
+            f"Tool execution failed: {exc}",
+            retryable=False
+        )
+
+    finally:
+        # Do not wait for a timed-out read to finish
+        executor.shutdown(
+            wait=False,
+            cancel_futures=True
+        )
+
+
+def _execute_with_timeout(
+    name: str,
+    args: dict,
+    state: RunState,
+    base_dir
+) -> dict:
+
+    """Select the safe execution mechanism for each tool."""
+
+    read_only_tools = {
+        "search_emails",
+        "get_categories"
+    }
+
+    if name in read_only_tools:
+        return _execute_read_with_timeout(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+    # Use process isolation for write operations
+    return _execute_write_with_timeout(
+        name,
+        args,
+        state,
+        base_dir
+    )
 
 
 def _check_write_state(
