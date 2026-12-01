@@ -1,4 +1,4 @@
-"""Tests for src/state.py: memory isolation between users + run-state rules.
+"""Tests for src/state.py: memory isolation between users + run-state rules + timeline (D1).
 
 Every test uses pytest's tmp_path, so nothing is written to the real data/runtime/.
 """
@@ -15,9 +15,13 @@ from src.state import (
     Assignment,
     Category,
     MailboxMemory,
+    Proposal,
     RunState,
+    TimelineChange,
+    TimelineEvent,
     apply_event,
     load_memory,
+    new_event_id,
     save_memory,
 )
 
@@ -156,3 +160,132 @@ def test_proposal_decision_fields_are_optional_and_consistent(tmp_path):
     with pytest.raises(ValueError):          # approval id on a rejected proposal
         Proposal(id="p3", action="propose_sub", message_ids=["e001"], target_id="c",
                  name="x", status="rejected", approval_id="a3")
+
+
+# ---------------------------------------------------------------------------
+# Timeline (decision D1)
+# ---------------------------------------------------------------------------
+def _event(**kw) -> TimelineEvent:
+    data = dict(event_id="t_hw3", course="Data Structures", type="submission",
+                title="HW3", date="2026-12-15", sources=["e014"])
+    data.update(kw)
+    return TimelineEvent(**data)
+
+
+def _timeline_proposal(**kw) -> Proposal:
+    change = TimelineChange(action="update", event_id="t_hw3", course="Data Structures",
+                            type="submission", title="HW3", date="2026-12-20",
+                            sources=["e014", "e019"])
+    data = dict(id="p_t1", action="change_manual", message_ids=["e019"], target_id="t_hw3",
+                tool="update_timeline", timeline=change)
+    data.update(kw)
+    return Proposal(**data)
+
+
+def test_timeline_saved_and_loaded(tmp_path):
+    a = _memory_of_user_a().model_copy(update={"timeline": [
+        _event(manual=True, updated_at="2026-12-01T15:00:00+02:00"),
+        _event(event_id="t_final", type="exam", title="Final exam", date="2027-02-10"),
+    ]})
+    a = MailboxMemory.model_validate(a.model_dump())   # run the validators
+    save_memory(a, tmp_path)
+
+    loaded = load_memory("user_a", tmp_path)
+    assert loaded == a
+    assert loaded.find_event("data structures", "submission", " HW3 ").event_id == "t_hw3"
+    assert loaded.find_event("Data Structures", "exam", "HW3") is None
+
+
+def test_timeline_of_user_a_not_visible_to_user_b(tmp_path):
+    a = MailboxMemory(user_id="user_a", timeline=[_event()])
+    save_memory(a, tmp_path)
+
+    b = load_memory("user_b", tmp_path)
+    assert b.timeline == []
+    b = MailboxMemory(user_id="user_b", timeline=[_event(event_id="t_b1", date="2026-12-31")])
+    save_memory(b, tmp_path)
+
+    assert [e.date for e in load_memory("user_a", tmp_path).timeline] == ["2026-12-15"]
+    assert [e.event_id for e in load_memory("user_b", tmp_path).timeline] == ["t_b1"]
+
+
+def test_old_memory_file_without_timeline_still_loads(tmp_path):
+    # a file saved by main before D1: no "timeline", proposals without "tool"
+    (tmp_path / "user_a.json").write_text(
+        '{"user_id": "user_a", "categories": [{"id": "ads", "name": "פרסומות", "parent_id": null}],'
+        ' "assignments": {}, "proposals": [{"id": "p1", "action": "propose_sub",'
+        ' "message_ids": ["e001"], "target_id": "ads_x", "name": "x", "status": "rejected",'
+        ' "approval_id": null, "decided_at": null}]}', encoding="utf-8")
+    m = load_memory("user_a", tmp_path)
+    assert m.timeline == []
+    assert m.proposals[0].tool == "update_categories" and m.proposals[0].timeline is None
+
+
+@pytest.mark.parametrize("bad", [
+    {"type": "meeting"},            # only submission | exam
+    {"date": "15.12.2026"},         # not ISO
+    {"date": "20261215"},           # ISO without dashes is rejected too
+    {"date": "2026-02-30"},         # not a real day
+    {"sources": []},                # at least one source
+    {"sources": ["e1", "e1"]},
+    {"title": "  "},
+    {"event_id": "hw3"},            # must start with t_
+    {"updated_at": "yesterday"},
+])
+def test_invalid_timeline_event_is_rejected(bad):
+    with pytest.raises(ValidationError):
+        _event(**bad)
+
+
+def test_memory_rejects_same_event_twice():
+    with pytest.raises(ValidationError, match="same course"):
+        MailboxMemory(user_id="user_a", timeline=[_event(), _event(event_id="t_x", title="hw3 ")])
+    with pytest.raises(ValidationError, match="duplicate event_id"):
+        MailboxMemory(user_id="user_a", timeline=[_event(), _event(title="HW4")])
+    # same course + type, other title = another event (several deadlines in one course)
+    MailboxMemory(user_id="user_a", timeline=[_event(), _event(event_id="t_hw4", title="HW4")])
+
+
+def test_new_event_id_is_unique_and_valid():
+    ids = {new_event_id() for _ in range(100)}
+    assert len(ids) == 100
+    _event(event_id=ids.pop())
+
+
+def test_timeline_proposal_saved_and_loaded(tmp_path):
+    m = MailboxMemory(user_id="user_a", timeline=[_event(manual=True)],
+                      proposals=[_timeline_proposal()])
+    save_memory(m, tmp_path)
+
+    p = load_memory("user_a", tmp_path).proposals[0]
+    assert p.tool == "update_timeline"
+    assert p.timeline.date == "2026-12-20" and p.timeline.event_id == "t_hw3"
+    # approval metadata (Hadeel's PR) works the same for timeline proposals
+    done = Proposal.model_validate({**p.model_dump(), "status": "approved", "approval_id": "a1",
+                                    "decided_at": "2026-12-01T16:00:00+02:00"})
+    assert done.timeline == p.timeline
+
+
+@pytest.mark.parametrize("bad", [
+    {"timeline": None},                                   # timeline tool without a change
+    {"tool": "update_categories"},                        # category proposal with a timeline
+    {"target_id": "t_other"},                             # target_id != event_id
+    {"action": "propose_sub"},
+    {"name": "x"},
+])
+def test_invalid_timeline_proposal_is_rejected(bad):
+    with pytest.raises(ValidationError):
+        _timeline_proposal(**bad)
+
+
+def test_timeline_change_rules():
+    with pytest.raises(ValidationError, match="event_id is required"):
+        TimelineChange(action="update", course="c", type="exam", title="t",
+                       date="2026-12-20", sources=["e1"])
+    TimelineChange(action="create", course="c", type="exam", title="t",
+                   date="2026-12-20", sources=["e1"])      # create: event_id made by code later
+
+
+def test_pending_timeline_proposal_needs_existing_event():
+    with pytest.raises(ValidationError, match="unknown event"):
+        MailboxMemory(user_id="user_a", proposals=[_timeline_proposal()])
