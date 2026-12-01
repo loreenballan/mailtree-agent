@@ -4,7 +4,8 @@ Two kinds of state (lesson 3):
 - RunState: short-term, one per message being processed (keyed by thread_id).
   Every change goes through apply_event(), which returns a NEW state.
 - MailboxMemory: long-term, one per user (namespace = user_id), saved as
-  data/runtime/<user_id>.json between runs.
+  data/runtime/<user_id>.json between runs. Holds the category tree,
+  assignments, proposals and the timeline (submissions / exams, D1).
 
 Context management (lesson 3): build_context() is the ONE function that
 decides what reaches the model (full history vs reduced context).
@@ -19,6 +20,8 @@ import json
 import os
 import re
 import tempfile
+import uuid
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -64,20 +67,115 @@ class Assignment(BaseModel):
     manual: bool = False  # set by the user -> changing it needs approval
 
 
+# ---------------------------------------------------------------------------
+# Timeline (decision D1): submissions and exams found in emails
+# ---------------------------------------------------------------------------
+TimelineType = Literal["submission", "exam"]
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def new_event_id() -> str:
+    """event_id is created by code ("t_<uuid>"), never by the model."""
+    return f"t_{uuid.uuid4().hex}"
+
+
+def timeline_key(course: str, type_: str, title: str) -> tuple[str, str, str]:
+    """Identity of an event = course + type + title (case and extra spaces ignored).
+    Use this everywhere (memory, tools, policy) so "HW3" and " hw3 " are the same event."""
+    def norm(s: str) -> str:
+        return re.sub(r"\s+", " ", s).strip().casefold()
+    return (norm(course), type_, norm(title))
+
+
+def _check_iso_date(value: str) -> str:
+    """Only "YYYY-MM-DD" and a real calendar day (no "2026-02-30", no "20261215")."""
+    if not _ISO_DATE.match(value):
+        raise ValueError(f"date must be YYYY-MM-DD, got {value!r}")
+    date.fromisoformat(value)
+    return value
+
+
+def _check_sources(sources: list[str]) -> list[str]:
+    if any(not s for s in sources):
+        raise ValueError("source ids must be non-empty")
+    if len(set(sources)) != len(sources):
+        raise ValueError("duplicate source id")
+    return sources
+
+
+class TimelineEvent(BaseModel):
+    """One deadline in the user's timeline. Saved in MailboxMemory.timeline."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(pattern=r"^t_[A-Za-z0-9_-]+$")  # "t_<uuid>", see new_event_id()
+    course: str = Field(min_length=1)
+    type: TimelineType
+    title: str = Field(min_length=1)       # e.g. "HW3", "Final exam"
+    date: str                              # ISO "YYYY-MM-DD"
+    sources: list[str] = Field(min_length=1)  # email ids, oldest first
+    manual: bool = False                   # set by the user -> changing it needs approval
+    updated_at: str | None = None          # ISO time of the last change
+
+    @model_validator(mode="after")
+    def _check_event(self) -> "TimelineEvent":
+        if not self.course.strip() or not self.title.strip():
+            raise ValueError("course and title must not be blank")
+        _check_iso_date(self.date)
+        _check_sources(self.sources)
+        if self.updated_at is not None:
+            datetime.fromisoformat(self.updated_at)
+        return self
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return timeline_key(self.course, self.type, self.title)
+
+
+class TimelineChange(BaseModel):
+    """The timeline write inside a Proposal (what update_timeline wanted to do)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["create", "update"]
+    event_id: str | None = None   # required for "update"
+    course: str = Field(min_length=1)
+    type: TimelineType
+    title: str = Field(min_length=1)
+    date: str                     # the NEW date, ISO "YYYY-MM-DD"
+    sources: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_change(self) -> "TimelineChange":
+        if self.action == "update" and not self.event_id:
+            raise ValueError("event_id is required for action 'update'")
+        _check_iso_date(self.date)
+        _check_sources(self.sources)
+        return self
+
+
 class Proposal(BaseModel):
-    """A write that waits for the user (sub-category or change of a manual choice)."""
+    """A write that waits for the user (sub-category or change of a manual choice).
+
+    tool = "update_categories" (default, old files load unchanged) or
+    "update_timeline": then `timeline` holds the change, action is
+    "change_manual", target_id = the event_id, message_ids = the new sources.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1)  # created by code, never by the model
     action: Literal["propose_sub", "change_manual"]
     message_ids: list[str] = Field(min_length=1)
-    target_id: str            # parent main (propose_sub) / new category (change_manual)
+    target_id: str            # parent main (propose_sub) / new category (change_manual) / event_id (timeline)
     name: str | None = None   # sub name (propose_sub only)
     status: Literal["pending", "approved", "rejected"] = "pending"
     # Set by trusted code when the USER decides (CLI), never by the model:
     approval_id: str | None = None   # one-time id of the approval (status "approved")
     decided_at: str | None = None    # ISO time of the approval / rejection (audit)
+    # D1: which tool the proposal belongs to
+    tool: Literal["update_categories", "update_timeline"] = "update_categories"
+    timeline: TimelineChange | None = None
 
     @model_validator(mode="after")
     def _check_decision(self) -> "Proposal":
@@ -85,6 +183,23 @@ class Proposal(BaseModel):
             raise ValueError("a pending proposal has no decision yet")
         if self.approval_id and self.status != "approved":
             raise ValueError("approval_id is only for an approved proposal")
+        return self
+
+    @model_validator(mode="after")
+    def _check_tool(self) -> "Proposal":
+        if self.tool == "update_categories":
+            if self.timeline is not None:
+                raise ValueError("a category proposal has no timeline change")
+            return self
+        # update_timeline: only a change of a manual event waits for the user (D3)
+        if self.timeline is None:
+            raise ValueError("a timeline proposal needs a timeline change")
+        if self.action != "change_manual" or self.timeline.action != "update":
+            raise ValueError("a timeline proposal is a change_manual of an existing event")
+        if self.name is not None:
+            raise ValueError("name is only for propose_sub")
+        if self.target_id != self.timeline.event_id:
+            raise ValueError("target_id of a timeline proposal must be its event_id")
         return self
 
 
@@ -101,6 +216,25 @@ class MailboxMemory(BaseModel):
     categories: list[Category] = Field(default_factory=_default_categories)
     assignments: dict[str, Assignment] = Field(default_factory=dict)  # message_id -> assignment
     proposals: list[Proposal] = Field(default_factory=list)
+    timeline: list[TimelineEvent] = Field(default_factory=list)  # D1, per user
+
+    def find_event(self, course: str, type_: str, title: str) -> TimelineEvent | None:
+        """The event with this identity (course + type + title), or None."""
+        key = timeline_key(course, type_, title)
+        return next((e for e in self.timeline if e.key == key), None)
+
+    @model_validator(mode="after")
+    def _check_timeline(self) -> "MailboxMemory":
+        ids = [e.event_id for e in self.timeline]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate event_id in timeline")
+        keys = [e.key for e in self.timeline]
+        if len(set(keys)) != len(keys):
+            raise ValueError("two timeline events with the same course + type + title")
+        for p in self.proposals:
+            if p.tool == "update_timeline" and p.status == "pending" and p.target_id not in ids:
+                raise ValueError(f"proposal {p.id}: unknown event {p.target_id}")
+        return self
 
     @model_validator(mode="after")
     def _check_tree(self) -> "MailboxMemory":
