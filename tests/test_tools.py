@@ -7,6 +7,8 @@ from src.agent import run_message, FINAL
 from src.model import ScriptedModel
 import src.tools as tools
 from threading import Event
+import multiprocessing
+import time
 
 from src.state import (
     RunState,
@@ -30,6 +32,33 @@ def _make_state() -> RunState:
         user_id="user_a",
         message_id="e001"
     )
+
+def _slow_write_worker(
+    connection,
+    name,
+    args,
+    state,
+    base_dir
+):
+    """Simulate a worker that attempts a delayed persistent write."""
+
+    try:
+        # Notify the parent that execution has started
+        connection.send("started")
+
+        # Simulate a slow operation before saving
+        time.sleep(1)
+
+        memory = load_memory(state.user_id, base_dir)
+
+        memory.categories.append(
+            Category(id="c_late", name="Late Category")
+        )
+
+        save_memory(memory, base_dir)
+
+    finally:
+        connection.close()
 
 def test_search_emails_valid_input(tmp_path):
     """Search returns unclassified emails from the current mailbox."""
@@ -1679,3 +1708,64 @@ def test_tool_execution_routing(tmp_path, monkeypatch):
         ("write", "update_categories")
     ]
 
+
+def test_slow_write_process_cannot_save_after_termination(tmp_path):
+    """Ensure a terminated worker cannot perform a late write."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    context = multiprocessing.get_context("spawn")
+
+    parent_conn, child_conn = context.Pipe(duplex=False)
+
+    process = context.Process(
+        target=_slow_write_worker,
+        args=(
+            child_conn,
+            "update_categories",
+            {},
+            state,
+            tmp_path
+        )
+    )
+
+    try:
+        process.start()
+        child_conn.close()
+
+        # Confirm that the worker actually started
+        assert parent_conn.poll(5)
+        assert parent_conn.recv() == "started"
+
+        # Simulate expiration of the execution deadline
+        process.terminate()
+        process.join(timeout=5)
+
+        # Verify that execution has stopped
+        assert not process.is_alive()
+        assert process.exitcode is not None
+
+        after = load_memory(
+            state.user_id, tmp_path
+        ).model_dump(mode="json")
+
+        # Verify that no delayed write was persisted
+        assert after == before
+
+    finally:
+        if process.pid is not None:
+            if process.is_alive():
+                process.kill()
+                process.join()
+
+            process.close()
+
+        parent_conn.close()
+        child_conn.close()
