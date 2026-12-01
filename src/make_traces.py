@@ -21,7 +21,7 @@ from pathlib import Path
 from src.agent import MessageResult, load_emails, run_mailbox, save_trace
 from src.fake_tools import make_runner
 from src.model import MockModel
-from src.state import load_memory
+from src.state import load_memory, run_budget
 from src.tools import run_tool
 
 TRACES_DIR = Path(__file__).resolve().parent.parent / "docs" / "traces"
@@ -45,6 +45,7 @@ def normal_run(user_id: str, base_dir: Path, write: str) -> list[MessageResult]:
 
 def summary(results: list[MessageResult], user_id: str, base_dir: Path, write: str) -> str:
     steps = sum(r.state.step for r in results)
+    n = len(by_arrival(user_id))
     memory = load_memory(user_id, base_dir)
     names = {c.id: c.name for c in memory.categories}
     lines = [
@@ -54,8 +55,10 @@ def summary(results: list[MessageResult], user_id: str, base_dir: Path, write: s
         f"Write tool: {'MOCK (src/fake_tools.py)' if write == 'fake' else 'real run_tool'}. "
         "Start: empty memory.",
         "",
-        f"Messages: {len(results)} · decisions: {steps} (run budget 150) · "
-        f"stopped: {sum(r.outcome == 'stopped' for r in results)}",
+        f"Messages: {len(results)} of {n} · decisions: {steps} "
+        f"(run budget 5 × {n} + 10 = {run_budget(n)}) · "
+        f"stopped: {sum(r.outcome == 'stopped' for r in results)} · "
+        f"not started (run budget used up): {n - len(results)}",
         "",
         "| # | Message | Steps | Tools called | Outcome | Pending |",
         "|---|---|---|---|---|---|",

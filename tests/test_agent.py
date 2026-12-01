@@ -19,7 +19,7 @@ from src.agent import (
 )
 from src.model import MockModel, ScriptedModel, get_model
 from src import tools
-from src.state import MAX_STEPS_PER_MESSAGE, MAX_STEPS_PER_RUN, load_memory
+from src.state import MAX_STEPS_PER_MESSAGE, load_memory, run_budget
 from src.tools import ok
 
 EMAIL = {
@@ -108,16 +108,56 @@ def test_model_exception_stops_the_run_cleanly():
     assert res.state.error["type"] == "model_error"
 
 
-def test_run_budget_150_over_many_messages():
-    emails = [{**EMAIL, "id": f"x{i:03d}"} for i in range(20)]   # 20 x 10 > 150
+def test_run_budget_is_5_per_message_plus_10():
+    assert run_budget(1) == 15          # one message can always use its own 10
+    assert run_budget(3) == 25
+    assert run_budget(36) == 190        # the full mailbox of user_a
+    with pytest.raises(ValueError):
+        run_budget(-1)
+
+
+def test_run_budget_stops_the_run_and_leaves_the_rest_untouched():
+    # 7 messages -> budget 45. A model that never finishes uses 10 per message:
+    # messages 1-4 use 40, message 5 gets the last 5 and is stopped by the run
+    # budget, messages 6-7 are never started.
+    emails = [{**EMAIL, "id": f"x{i:03d}"} for i in range(7)]
     runner = CountingRunner()
     results = run_mailbox(emails, "user_a", ScriptedModel([GET_CATS]), tool_runner=runner)
 
-    total = sum(r.state.step for r in results)
-    assert total == MAX_STEPS_PER_RUN
-    assert len(runner.calls) <= MAX_STEPS_PER_RUN
-    assert results[-1].state.error["type"] == "run_budget_exhausted"
-    assert len(results) < len(emails)            # the rest were not touched
+    assert [r.state.step for r in results] == [10, 10, 10, 10, 5]
+    assert sum(r.state.step for r in results) == run_budget(7) == 45
+    assert [r.state.error["type"] for r in results] == \
+        ["budget_exhausted"] * 4 + ["run_budget_exhausted"]
+    assert all(r.outcome == STOPPED for r in results)
+    assert results[-1].trace[-1]["decision"] == "stopped"
+    assert "x004" in results[-1].state.error["message"]
+
+    # no tool call after the budget is used up, none for the untouched messages
+    assert len(runner.calls) == 45
+    assert [r.state.message_id for r in results] == ["x000", "x001", "x002", "x003", "x004"]
+
+
+def test_run_budget_is_shared_between_messages():
+    # 2 messages -> budget 20. Both need 10 decisions (more than 5 each) and
+    # may use them, because the run in total stays within the budget.
+    script = ([GET_CATS] * 9 + [FINAL_D]) * 2
+    emails = [{**EMAIL, "id": f"x{i:03d}"} for i in range(2)]
+    results = run_mailbox(emails, "user_a", ScriptedModel(script), tool_runner=CountingRunner())
+
+    assert [r.state.step for r in results] == [10, 10]
+    assert [r.outcome for r in results] == [FINAL, FINAL]
+    assert all(r.state.error is None for r in results)
+
+
+def test_run_budget_used_up_exactly_at_the_end_of_a_message():
+    # 4 messages -> budget 30. Messages 1-3 use 10 each (9 tools + final), so
+    # message 4 is not started at all (no result, no model call).
+    model = ScriptedModel(([GET_CATS] * 9 + [FINAL_D]) * 3)
+    emails = [{**EMAIL, "id": f"x{i:03d}"} for i in range(4)]
+    results = run_mailbox(emails, "user_a", model, tool_runner=CountingRunner())
+
+    assert [r.outcome for r in results] == [FINAL, FINAL, FINAL]
+    assert model.calls == 30
 
 
 # ---------------------------------------------------------------------------
