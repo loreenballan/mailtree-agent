@@ -15,7 +15,12 @@ write was NOT done. The agent records the proposal in RunState
 Only the user approves (CLI); there is no tool for the model to approve.
 
 Retries after a transient tool failure are done inside run_tool (tools.py,
-Hadeel), so the agent does not retry a second time.
+Hadeel), so the agent does not retry a second time (D7):
+- run_tool returns an "attempts" list with every result; the agent copies it
+  to the trace step as is. Attempts are not model decisions, so they do not
+  count in the step budget.
+- "tool_failed" (the retry failed too) stops the message: outcome "stopped",
+  with the tool and the reason ("... no change made") in the trace.
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ ToolRunner = Callable[[str, Any, RunState], dict[str, Any]]
 FINAL = "final"
 CLARIFY = "clarify"
 STOPPED = "stopped"  # state.error says why (budget_exhausted, model_error, ...)
+
+TOOL_FAILED = "tool_failed"  # run_tool error after the retry (D7)
 
 
 class MessageResult(BaseModel):
@@ -146,6 +153,13 @@ def run_message(
         trace.append(_record(state, status, tool=decision.name, args=decision.args,
                              result=result, latency_ms=latency_ms))
 
+        if _error_type(result) == TOOL_FAILED:
+            # D7: the retry inside run_tool failed too -> stop this message.
+            state = apply_event(state, "error", {
+                "type": TOOL_FAILED,
+                "message": f"{decision.name}: {result['error']['message']}"})
+            return _stopped(state, trace)
+
 
 # ---------------------------------------------------------------------------
 # Approvals flow (update_categories -> pending + proposal_id)
@@ -163,10 +177,24 @@ def _check_write_result(result: dict[str, Any], args: dict[str, Any]) -> dict[st
         return result
     pid = data.get("proposal_id")
     if not isinstance(pid, str) or not pid:
-        return err("invalid_tool_result", "pending result without a proposal_id")
+        return _keep_attempts(
+            err("invalid_tool_result", "pending result without a proposal_id"), result)
     if args.get("action") not in _PROPOSAL_ACTION:
-        return err("invalid_tool_result", f"action {args.get('action')!r} cannot be pending")
+        return _keep_attempts(
+            err("invalid_tool_result", f"action {args.get('action')!r} cannot be pending"),
+            result)
     return result
+
+
+def _keep_attempts(new: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
+    """A replaced result keeps the attempts of the real tool call (D7)."""
+    return {**new, "attempts": old["attempts"]} if "attempts" in old else new
+
+
+def _error_type(result: dict[str, Any]) -> str | None:
+    if result.get("status") != "error":
+        return None
+    return (result.get("error") or {}).get("type")
 
 
 def _pending_id(tool: str, result: dict[str, Any]) -> str | None:
@@ -198,6 +226,10 @@ def _record(state: RunState, decision: str, **fields: Any) -> dict[str, Any]:
     record.update({k: v for k, v in fields.items() if v is not None})
     if result is not None:
         record["status"] = result["status"]
+        if "attempts" in result:
+            # D7: copied as is from run_tool (attempt, status, code, transient,
+            # state_check / applied). Not counted in the step budget.
+            record["attempts"] = list(result["attempts"])
         if result["status"] == "error":
             record["error_type"] = result["error"]["type"]
             record["error_message"] = result["error"]["message"]

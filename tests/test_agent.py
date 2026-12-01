@@ -18,7 +18,8 @@ from src.agent import (
     save_trace,
 )
 from src.model import MockModel, ScriptedModel, get_model
-from src.state import MAX_STEPS_PER_MESSAGE, MAX_STEPS_PER_RUN
+from src import tools
+from src.state import MAX_STEPS_PER_MESSAGE, MAX_STEPS_PER_RUN, load_memory
 from src.tools import ok
 
 EMAIL = {
@@ -207,3 +208,95 @@ def test_save_trace_writes_one_json_line_per_step(tmp_path):
     assert len(lines) == len(res.trace) == 3
     assert lines[0]["message_id"] == "e021"
     assert lines[-1]["decision"] == "final"
+
+
+# ---------------------------------------------------------------------------
+# D7: retries inside run_tool -> "attempts" in the trace; tool_failed stops
+# These use the REAL run_tool; only the low-level execution is faked.
+# ---------------------------------------------------------------------------
+TIMEOUT = {"attempt": 1, "status": "error", "code": "timeout", "transient": True}
+OPEN_MAIN = {"kind": "tool", "name": "update_categories", "args": {
+    "action": "open_main", "message_ids": ["e001", "e002", "e003"],
+    "name": "Courses", "target_id": None}}
+EMAIL_A = {**EMAIL, "id": "e001"}
+
+
+def _real_runner(tmp_path):
+    def runner(name, args, state):
+        return tools.run_tool(name, args, state, base_dir=tmp_path)
+    return runner
+
+
+def _fail_first(n_fails, monkeypatch):
+    """Fake low-level execution: the first n_fails calls time out."""
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+        if len(calls) <= n_fails:
+            return tools.err("timeout", "Simulated timeout.", retryable=True)
+        return tools._execute_tool_once(name, args, state, base_dir)
+
+    monkeypatch.setattr(tools, "_execute_with_timeout", fake_execute)
+    return calls
+
+
+def test_trace_has_attempts_on_normal_tool_call(tmp_path):
+    res = run_message(EMAIL, "user_a", MockModel(base_dir=tmp_path),
+                      tool_runner=_real_runner(tmp_path))
+
+    executed = [t for t in res.trace if t["decision"] == "executed"]
+    assert executed
+    assert all(t["attempts"] == [{"attempt": 1, "status": "ok"}] for t in executed)
+
+
+def test_transient_failure_then_ok_is_in_trace_and_not_in_budget(tmp_path, monkeypatch):
+    calls = _fail_first(1, monkeypatch)
+    res = run_message(EMAIL, "user_a", ScriptedModel([GET_CATS, FINAL_D]),
+                      tool_runner=_real_runner(tmp_path))
+
+    assert len(calls) == 2                       # one retry inside run_tool
+    assert res.outcome == FINAL
+    assert res.state.step == 2                   # retry is not a model decision
+    assert res.trace[0]["status"] == "ok"
+    assert res.trace[0]["attempts"] == [TIMEOUT, {"attempt": 2, "status": "ok"}]
+
+
+def test_tool_failed_stops_the_message(tmp_path, monkeypatch):
+    calls = _fail_first(99, monkeypatch)
+    model = ScriptedModel([GET_CATS, FINAL_D])
+    res = run_message(EMAIL, "user_a", model, tool_runner=_real_runner(tmp_path))
+
+    assert len(calls) == 2
+    assert res.outcome == STOPPED
+    assert res.state.step == 1                   # the model was not asked again
+    assert res.state.error["type"] == "tool_failed"
+    step, stop = res.trace
+    assert step["error_type"] == "tool_failed"
+    assert [a["attempt"] for a in step["attempts"]] == [1, 2]
+    assert stop == {"step": 1, "decision": "stopped", "reason": "tool_failed",
+                    "message": res.state.error["message"]}
+    assert stop["message"].startswith("get_categories:")
+
+
+def test_write_tool_failed_stops_with_no_change_made(tmp_path, monkeypatch):
+    _fail_first(99, monkeypatch)
+    res = run_message(EMAIL_A, "user_a", ScriptedModel([OPEN_MAIN, FINAL_D]),
+                      tool_runner=_real_runner(tmp_path))
+
+    assert res.outcome == STOPPED
+    assert "no change made" in res.trace[-1]["message"]
+    checks = [a for a in res.trace[0]["attempts"] if "state_check" in a]
+    assert checks and all(a["applied"] is False for a in checks)
+    names = [c.name for c in load_memory("user_a", tmp_path).categories]
+    assert "Courses" not in names                              # really no change
+
+
+def test_save_trace_keeps_attempts(tmp_path, monkeypatch):
+    _fail_first(1, monkeypatch)
+    res = run_message(EMAIL, "user_a", ScriptedModel([GET_CATS, FINAL_D]),
+                      tool_runner=_real_runner(tmp_path))
+    path = save_trace([res], tmp_path / "trace.jsonl")
+
+    first = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    assert first["attempts"][0] == TIMEOUT
