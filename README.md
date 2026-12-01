@@ -312,7 +312,7 @@ change between runs and model versions.
 - **Execution timeout:** process startup and cleanup may add time beyond
   the configured result-waiting timeout.
 - **Write latency:** every write runs in a new process (so a timeout can
-  really stop it); this adds about 0.1–0.4 s per write (`latency_ms` in
+  really stop it); this adds about 0.15–0.6 s per write (`latency_ms` in
   `docs/traces/`). Reads run in a thread and are much faster.
 - **Write termination:** tested before a delayed save, not during the
   atomic save operation itself.
