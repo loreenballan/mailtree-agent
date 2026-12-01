@@ -128,8 +128,6 @@ timeouts rather than waiting for the full production timeout.
 
 ## 7. Tools
 
-## 7. Tools
-
 | Tool | Type | Purpose | Tool-specific errors |
 |---|---|---|---|
 | `search_emails` | read | Find similar messages / same thread / category location (≤ 10 results) | `data_error` |
@@ -164,8 +162,6 @@ The `check_timeline` and `update_timeline` contracts are prepared but
 not registered until implementation and authorization are complete.
 
 Full details: [docs/milestone1.md §4](docs/milestone1.md#4-tools-validation-and-permissions).
-
-## 8. Permissions & approvals
 
 ## 8. Permissions & approvals
 
@@ -220,7 +216,11 @@ Full details: [docs/milestone1.md §2](docs/milestone1.md#2-state-schema-and-rat
 - **Limits** (constants in `src/state.py`, enforced in `apply_event` / `agent.py`):
   ≤ 10 decisions per message (`budget_exhausted`), ≤ 5 × N + 10 per run of
   N messages, shared by the messages (`run_budget_exhausted`; the messages
-  after the stop are not touched), 1 retry per tool call (`retry_exhausted`).
+  after the stop are not touched). Tool retries are inside `run_tool`: one
+  retry after a transient error (for a write, only after a state check); a 2nd
+  failure → `tool_failed`, the message stops, no change made. Retries are not
+  model decisions, so they do not count in the budget; every attempt is in the
+  trace (`attempts`).
 - **Isolation:** `user_id` comes from the session, never from the model. An
   invalid id or a memory file of another user is refused; two users' runs and
   memories never mix (tests in `tests/test_state.py`, `tests/test_context.py`,
@@ -311,6 +311,9 @@ change between runs and model versions.
   current read tools do not modify persistent memory.
 - **Execution timeout:** process startup and cleanup may add time beyond
   the configured result-waiting timeout.
+- **Write latency:** every write runs in a new process (so a timeout can
+  really stop it); this adds about 0.15–0.6 s per write (`latency_ms` in
+  `docs/traces/`). Reads run in a thread and are much faster.
 - **Write termination:** tested before a delayed save, not during the
   atomic save operation itself.
 - **Scope:** classification is implemented (cases 1–13). Timeline state
@@ -321,4 +324,6 @@ change between runs and model versions.
 
 - [Design document – Milestone 1](docs/milestone1.md)
 - [AI usage appendix](docs/ai_usage.md)
-- [Example traces](docs/traces/)
+- [Example traces](docs/traces/): `normal_run` (whole mailbox) and
+  `transient_failure` (injected timeouts: retry ok, and a write that fails
+  twice and stops the message)
