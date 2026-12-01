@@ -5,6 +5,7 @@ data isolated from the real mailbox memory.
 """
 from src.agent import run_message, FINAL
 from src.model import ScriptedModel
+import src.tools as tools
 
 from src.state import (
     RunState,
@@ -15,6 +16,7 @@ from src.state import (
     MailboxMemory,
     load_memory,
     save_memory,
+    Proposal
 )
 
 from src.tools import run_tool, load_emails
@@ -340,8 +342,9 @@ def test_update_categories_manual_assignment_protection(tmp_path):
     assert after["categories"] == before["categories"]
     assert after["assignments"] == before["assignments"]
 
+
 def test_duplicate_pending_proposal(tmp_path):
-    """Reuse an identical pending proposal instead of creating another."""
+    """Reuse pending subcategory proposals even when message IDs differ."""
 
     state = _make_state()
     memory = MailboxMemory(user_id=state.user_id)
@@ -352,9 +355,10 @@ def test_duplicate_pending_proposal(tmp_path):
     )
 
     message_ids = ["e001", "e002", "e003"]
+    expanded_message_ids = ["e001", "e002", "e003", "e004"]
 
-    # Assign three emails to the main category
-    for mid in message_ids:
+    # Assign all four emails to the main category
+    for mid in expanded_message_ids:
         memory.assignments[mid] = Assignment(
             category_id="c1",
             manual=False
@@ -385,31 +389,153 @@ def test_duplicate_pending_proposal(tmp_path):
         base_dir=tmp_path
     )
 
-    # Both requests must return pending
-    assert first_result["status"] == "ok"
-    assert second_result["status"] == "ok"
+    # Submit a matching proposal with an additional email
+    expanded_action = {
+        **action,
+        "message_ids": expanded_message_ids
+    }
 
-    assert first_result["data"]["result"] == "pending"
-    assert second_result["data"]["result"] == "pending"
+    third_result = run_tool(
+        "update_categories",
+        expanded_action,
+        state,
+        base_dir=tmp_path
+    )
 
-    # Both requests must return the same proposal ID
+    # All requests must succeed and return pending
+    for result in (first_result, second_result, third_result):
+        assert result["status"] == "ok"
+        assert result["data"]["result"] == "pending"
+
+    # All requests must return the same proposal ID
     assert (
         first_result["data"]["proposal_id"]
         == second_result["data"]["proposal_id"]
+        == third_result["data"]["proposal_id"]
     )
 
-    # Verify that only one proposal was saved
+    # Reload the saved mailbox memory
     updated_memory = load_memory(
         state.user_id,
         tmp_path
     )
 
+    # Verify that only one proposal was saved
     assert len(updated_memory.proposals) == 1
-    assert updated_memory.proposals[0].status == "pending"
+
+    proposal = updated_memory.proposals[0]
+
+    assert proposal.status == "pending"
+    assert proposal.id == first_result["data"]["proposal_id"]
+    assert proposal.action == "propose_sub"
+    assert proposal.target_id == "c1"
+    assert proposal.name == "Python"
+
+    # Preserve the original proposal's message IDs
+    assert proposal.message_ids == message_ids
 
     # Verify that categories and assignments remain unchanged
     assert updated_memory.categories == memory.categories
     assert updated_memory.assignments == memory.assignments
+
+
+def test_manual_proposals_with_different_messages(tmp_path):
+    """Keep manual assignment proposals separate for different emails."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    # Create two main categories
+    memory.categories.extend([
+        Category(id="c1", name="Courses"),
+        Category(id="c2", name="Exams")
+    ])
+
+    # Simulate two manual assignments
+    for mid in ["e001", "e002"]:
+        memory.assignments[mid] = Assignment(
+            category_id="c1",
+            manual=True
+        )
+
+    save_memory(memory, tmp_path)
+
+    # Request a manual assignment change for the first email
+    first_action = {
+        "action": "assign",
+        "message_ids": ["e001"],
+        "name": None,
+        "target_id": "c2"
+    }
+
+    first_result = run_tool(
+        "update_categories",
+        first_action,
+        state,
+        base_dir=tmp_path
+    )
+
+    # Repeat the first request
+    repeated_result = run_tool(
+        "update_categories",
+        first_action,
+        state,
+        base_dir=tmp_path
+    )
+
+    # Request the same target for a different email
+    second_action = {
+        **first_action,
+        "message_ids": ["e002"]
+    }
+
+    second_result = run_tool(
+        "update_categories",
+        second_action,
+        state,
+        base_dir=tmp_path
+    )
+
+    # All requests must require user approval
+    for result in (
+        first_result,
+        repeated_result,
+        second_result
+    ):
+        assert result["status"] == "ok"
+        assert result["data"]["result"] == "pending"
+
+    # Identical requests must reuse the same proposal
+    assert (
+        first_result["data"]["proposal_id"]
+        == repeated_result["data"]["proposal_id"]
+    )
+
+    # Different emails must have different proposals
+    assert (
+        first_result["data"]["proposal_id"]
+        != second_result["data"]["proposal_id"]
+    )
+
+    # Reload the saved memory
+    updated_memory = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    # Verify that two separate proposals exist
+    assert len(updated_memory.proposals) == 2
+
+    assert all(
+        proposal.action == "change_manual"
+        and proposal.status == "pending"
+        for proposal in updated_memory.proposals
+    )
+
+    # Verify that no assignments changed without approval
+    assert updated_memory.assignments == memory.assignments
+    assert updated_memory.categories == memory.categories
+
 
 def test_agent_classification_integration(tmp_path):
     """Verify that the agent can execute and persist a category update."""
@@ -513,3 +639,951 @@ def test_agent_classification_integration(tmp_path):
         "executed",
         "final"
     ]
+
+
+def test_tool_execution_timeout(tmp_path, monkeypatch):
+    """Return a retryable error when tool execution exceeds its deadline."""
+
+    state = _make_state()
+
+    # Force an immediate timeout without waiting ten seconds
+    monkeypatch.setattr(
+        tools,
+        "TOOL_TIMEOUT_SECONDS",
+        0
+    )
+
+    # Execute a valid tool request with the shortened timeout
+    result = tools._execute_with_timeout(
+        "get_categories",
+        {"parent_id": None},
+        state,
+        tmp_path
+    )
+
+    # Verify the structured timeout error
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "timeout"
+    assert result["error"]["retryable"] is True
+
+
+def test_state_check_main_already_applied(tmp_path):
+    """Detect an already persisted main category update."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    memory.categories.append(
+        Category(id="c1", name="Courses")
+    )
+
+    message_ids = ["e001", "e002", "e003"]
+
+    for mid in message_ids:
+        memory.assignments[mid] = Assignment(
+            category_id="c1",
+            manual=False
+        )
+
+    save_memory(memory, tmp_path)
+    before = load_memory(state.user_id, tmp_path).model_dump()
+
+    result = tools._check_write_state(
+        {
+            "action": "open_main",
+            "message_ids": message_ids,
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+    assert result["data"]["proposal_id"] is None
+
+    # State verification must not modify memory
+    assert load_memory(
+        state.user_id, tmp_path
+    ).model_dump() == before
+
+
+def test_state_check_main_not_applied(tmp_path):
+    """Detect a main category update that was not applied."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    save_memory(memory, tmp_path)
+    before = load_memory(state.user_id, tmp_path).model_dump()
+
+    result = tools._check_write_state(
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        tmp_path
+    )
+
+    assert result is None
+
+    # State verification must not create a category
+    assert load_memory(
+        state.user_id, tmp_path
+    ).model_dump() == before
+
+
+def test_state_check_pending_subcategory(tmp_path):
+    """Recover the ID of an already saved subcategory proposal."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    memory.categories.append(
+        Category(id="c1", name="Courses")
+    )
+
+    message_ids = ["e001", "e002", "e003"]
+
+    for mid in message_ids:
+        memory.assignments[mid] = Assignment(
+            category_id="c1",
+            manual=False
+        )
+
+    memory.proposals.append(
+        Proposal(
+            id="p_test_sub",
+            action="propose_sub",
+            message_ids=message_ids,
+            target_id="c1",
+            name="Python",
+            status="pending"
+        )
+    )
+
+    save_memory(memory, tmp_path)
+    before = load_memory(state.user_id, tmp_path).model_dump()
+
+    result = tools._check_write_state(
+        {
+            "action": "propose_sub",
+            "message_ids": ["e001", "e002", "e003", "e004"],
+            "name": " python ",
+            "target_id": "c1"
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+    assert result["data"]["proposal_id"] == "p_test_sub"
+
+    # No duplicate proposal or additional changes
+    assert load_memory(
+        state.user_id, tmp_path
+    ).model_dump() == before
+
+
+def test_state_check_pending_manual_assignment(tmp_path):
+    """Recover a saved proposal without changing a manual assignment."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    memory.categories.extend([
+        Category(id="c1", name="Courses"),
+        Category(id="c2", name="Exams")
+    ])
+
+    memory.assignments["e001"] = Assignment(
+        category_id="c1",
+        manual=True
+    )
+
+    memory.proposals.append(
+        Proposal(
+            id="p_test_manual",
+            action="change_manual",
+            message_ids=["e001"],
+            target_id="c2",
+            name=None,
+            status="pending"
+        )
+    )
+
+    save_memory(memory, tmp_path)
+    before = load_memory(state.user_id, tmp_path).model_dump()
+
+    result = tools._check_write_state(
+        {
+            "action": "assign",
+            "message_ids": ["e001"],
+            "name": None,
+            "target_id": "c2"
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+    assert result["data"]["proposal_id"] == "p_test_manual"
+
+    # Manual assignment and proposal must remain unchanged
+    assert load_memory(
+        state.user_id, tmp_path
+    ).model_dump() == before
+
+
+def test_state_check_read_failure(tmp_path, monkeypatch):
+    """Return a non-retryable error if memory cannot be verified."""
+
+    state = _make_state()
+
+    def failing_load_memory(*args, **kwargs):
+        raise OSError("Simulated memory read failure.")
+
+    monkeypatch.setattr(
+        tools,
+        "load_memory",
+        failing_load_memory
+    )
+
+    result = tools._check_write_state(
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+    assert result["error"]["retryable"] is False
+
+
+def test_successful_tool_attempt(tmp_path):
+    """Record exactly one attempt when a tool succeeds."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "get_categories",
+        {},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    assert result["attempts"] == [
+        {"attempt": 1, "status": "ok"}
+    ]
+
+
+def test_transient_failure_then_success(tmp_path, monkeypatch):
+    """Retry a transient failure once and record both attempts."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        if len(calls) == 1:
+            return tools.err(
+                "timeout",
+                "Simulated timeout.",
+                retryable=True
+            )
+
+        return tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "get_categories",
+        {},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert len(calls) == 2
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "attempt": 2,
+            "status": "ok"
+        }
+    ]
+
+
+def test_transient_failure_retry_limit(tmp_path, monkeypatch):
+    """Stop after the initial attempt and one retry."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated timeout.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "get_categories",
+        {},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 2
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "tool_failed"
+    assert result["error"]["retryable"] is True
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "attempt": 2,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        }
+    ]
+
+
+def test_permanent_failure_no_retry(tmp_path, monkeypatch):
+    """Never retry a permanent tool failure."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        return tools.err(
+            "permission_denied",
+            "Simulated permission denial.",
+            retryable=False
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "get_categories",
+        {},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "permission_denied",
+            "transient": False
+        }
+    ]
+
+
+def test_invalid_input_no_attempts(tmp_path, monkeypatch):
+    """Reject invalid input without executing the tool."""
+
+    state = _make_state()
+
+    def unexpected_execution(*args, **kwargs):
+        raise AssertionError(
+            "Invalid input must not execute a tool."
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        unexpected_execution
+    )
+
+    result = run_tool(
+        "search_emails",
+        {},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+    assert result["attempts"] == []
+
+
+def test_write_retry_before_save(tmp_path, monkeypatch):
+    """Retry a write only after confirming that memory is unchanged."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        if len(calls) == 1:
+            return tools.err(
+                "timeout",
+                "Timeout before saving.",
+                retryable=True
+            )
+
+        return tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+    assert len(calls) == 2
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "get_categories",
+            "applied": False
+        },
+        {
+            "attempt": 2,
+            "status": "ok"
+        }
+    ]
+
+    memory = load_memory(state.user_id, tmp_path)
+
+    categories = [
+        category for category in memory.categories
+        if category.name == "Courses"
+    ]
+
+    assert len(categories) == 1
+
+    for mid in ["e001", "e002", "e003"]:
+        assert memory.assignments[mid].category_id == categories[0].id
+
+
+def test_write_timeout_after_save(tmp_path, monkeypatch):
+    """Recover a committed write without executing it again."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        saved_result = tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+        assert saved_result["status"] == "ok"
+
+        return tools.err(
+            "timeout",
+            "Timeout after saving.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+    assert len(calls) == 1
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "get_categories",
+            "applied": True
+        }
+    ]
+
+    memory = load_memory(state.user_id, tmp_path)
+
+    categories = [
+        category for category in memory.categories
+        if category.name == "Courses"
+    ]
+
+    assert len(categories) == 1
+
+    for mid in ["e001", "e002", "e003"]:
+        assert memory.assignments[mid].category_id == categories[0].id
+
+
+def test_pending_proposal_timeout_after_save(tmp_path, monkeypatch):
+    """Recover a saved pending proposal without duplicating it."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    memory.categories.append(
+        Category(id="c1", name="Courses")
+    )
+
+    message_ids = ["e001", "e002", "e003"]
+
+    for mid in message_ids:
+        memory.assignments[mid] = Assignment(
+            category_id="c1",
+            manual=False
+        )
+
+    save_memory(memory, tmp_path)
+
+    calls = []
+    saved_proposal_ids = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        saved_result = tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+        assert saved_result["status"] == "ok"
+        assert saved_result["data"]["result"] == "pending"
+
+        saved_proposal_ids.append(
+            saved_result["data"]["proposal_id"]
+        )
+
+        return tools.err(
+            "timeout",
+            "Timeout after saving proposal.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "propose_sub",
+            "message_ids": message_ids,
+            "name": "Python",
+            "target_id": "c1"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+    assert result["data"]["proposal_id"] == saved_proposal_ids[0]
+    assert len(calls) == 1
+
+    assert result["attempts"][-1] == {
+        "state_check": "get_categories",
+        "applied": True
+    }
+
+    updated_memory = load_memory(state.user_id, tmp_path)
+
+    assert len(updated_memory.proposals) == 1
+    assert updated_memory.proposals[0].id == saved_proposal_ids[0]
+    assert updated_memory.proposals[0].status == "pending"
+
+    assert updated_memory.categories == memory.categories
+    assert updated_memory.assignments == memory.assignments
+
+
+def test_write_retry_exhausted_no_change(tmp_path, monkeypatch):
+    """Confirm unchanged memory before reporting exhausted retries."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated timeout.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 2
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "tool_failed"
+    assert result["error"]["retryable"] is True
+    assert "no change made" in result["error"]["message"]
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "get_categories",
+            "applied": False
+        },
+        {
+            "attempt": 2,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "get_categories",
+            "applied": False
+        }
+    ]
+
+    after = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    assert before == after
+
+
+def test_write_retry_state_check_failure(tmp_path, monkeypatch):
+    """Stop execution when persistent memory cannot be verified."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated timeout.",
+            retryable=True
+        )
+
+    def failing_state_check(args, state, base_dir):
+        return tools.err(
+            "state_check_failed",
+            "Unable to verify mailbox memory.",
+            retryable=False
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    monkeypatch.setattr(
+        tools,
+        "_check_write_state",
+        failing_state_check
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"][-1] == {
+        "state_check": "get_categories",
+        "applied": None
+    }
+
+    assert "no change made" not in result["error"]["message"]
+
+
+def test_write_retry_partial_memory_change(tmp_path, monkeypatch):
+    """Do not retry when memory changed but the update is incomplete."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        memory = load_memory(state.user_id, base_dir)
+
+        # Simulate an incomplete persisted update
+        memory.categories.append(
+            Category(id="c_partial", name="Courses")
+        )
+
+        save_memory(memory, base_dir)
+
+        return tools.err(
+            "timeout",
+            "Timeout after partial update.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"][-1] == {
+        "state_check": "get_categories",
+        "applied": None
+    }
+
+    assert "no change made" not in result["error"]["message"]
+
+    memory = load_memory(state.user_id, tmp_path)
+
+    assert len([
+        category for category in memory.categories
+        if category.name == "Courses"
+    ]) == 1
+
+
+def test_assignment_timeout_after_save(tmp_path, monkeypatch):
+    """Recover a saved automatic assignment without repeating the write."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    memory.categories.append(
+        Category(id="c1", name="Courses")
+    )
+
+    save_memory(memory, tmp_path)
+
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        saved_result = tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+        assert saved_result["status"] == "ok"
+        assert saved_result["data"]["result"] == "done"
+
+        return tools.err(
+            "timeout",
+            "Timeout after saving assignment.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "assign",
+            "message_ids": ["e001"],
+            "name": None,
+            "target_id": "c1"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "get_categories",
+            "applied": True
+        }
+    ]
+
+    updated_memory = load_memory(
+        state.user_id, tmp_path
+    )
+
+    assignment = updated_memory.assignments["e001"]
+
+    assert assignment.category_id == "c1"
+    assert assignment.manual is False
+    assert updated_memory.proposals == []
+
+
+def test_attempts_in_all_tool_contracts():
+    """Require execution history in every registered tool output."""
+
+    for name, contract in tools.TOOL_CONTRACTS.items():
+
+        output_schema = contract["output_schema"]
+
+        success_schema, error_schema = output_schema["oneOf"]
+
+        for schema in (success_schema, error_schema):
+
+            assert "attempts" in schema["required"], name
+
+            attempts_schema = schema["properties"]["attempts"]
+
+            assert attempts_schema["type"] == "array"
+
+            variants = attempts_schema["items"]["oneOf"]
+
+            assert len(variants) == 3
+
+            assert {
+                "attempt", "status"
+            } == set(variants[0]["required"])
+
+            assert {
+                "attempt", "status", "code", "transient"
+            } == set(variants[1]["required"])
+
+            assert {
+                "state_check", "applied"
+            } == set(variants[2]["required"])
