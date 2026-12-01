@@ -6,6 +6,7 @@ data isolated from the real mailbox memory.
 from src.agent import run_message, FINAL
 from src.model import ScriptedModel
 import src.tools as tools
+from threading import Event
 
 from src.state import (
     RunState,
@@ -641,30 +642,50 @@ def test_agent_classification_integration(tmp_path):
     ]
 
 
+
 def test_tool_execution_timeout(tmp_path, monkeypatch):
-    """Return a retryable error when tool execution exceeds its deadline."""
+    """Return a retryable timeout when a read tool is too slow."""
 
     state = _make_state()
 
-    # Force an immediate timeout without waiting ten seconds
+    release_worker = Event()
+    worker_finished = Event()
+
+    def slow_read(name, args, state, base_dir):
+        try:
+            release_worker.wait(timeout=2)
+            return tools.ok({})
+        finally:
+            worker_finished.set()
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_tool_once",
+        slow_read
+    )
+
     monkeypatch.setattr(
         tools,
         "TOOL_TIMEOUT_SECONDS",
-        0
+        0.05
     )
 
-    # Execute a valid tool request with the shortened timeout
-    result = tools._execute_with_timeout(
-        "get_categories",
-        {"parent_id": None},
-        state,
-        tmp_path
-    )
+    try:
+        result = tools._execute_with_timeout(
+            "get_categories",
+            {"parent_id": None},
+            state,
+            tmp_path
+        )
 
-    # Verify the structured timeout error
-    assert result["status"] == "error"
-    assert result["error"]["type"] == "timeout"
-    assert result["error"]["retryable"] is True
+        assert result["status"] == "error"
+        assert result["error"]["type"] == "timeout"
+        assert result["error"]["retryable"] is True
+
+    finally:
+        release_worker.set()
+        assert worker_finished.wait(timeout=2)
+
 
 
 def test_state_check_main_already_applied(tmp_path):
@@ -1587,3 +1608,74 @@ def test_attempts_in_all_tool_contracts():
             assert {
                 "state_check", "applied"
             } == set(variants[2]["required"])
+
+
+def test_write_process_timeout(tmp_path, monkeypatch):
+    """Verify that write execution supports process timeouts."""
+
+    state = _make_state()
+
+    monkeypatch.setattr(
+        tools,
+        "TOOL_TIMEOUT_SECONDS",
+        0
+    )
+
+    result = tools._execute_write_with_timeout(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e001", "e002", "e003"],
+            "name": "Courses",
+            "target_id": None
+        },
+        state,
+        tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "timeout"
+    assert result["error"]["retryable"] is True
+
+
+def test_tool_execution_routing(tmp_path, monkeypatch):
+    """Route read tools to threads and write tools to processes."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_read(name, args, state, base_dir):
+        calls.append(("read", name))
+        return tools.ok({})
+
+    def fake_write(name, args, state, base_dir):
+        calls.append(("write", name))
+        return tools.ok({})
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_read_with_timeout",
+        fake_read
+    )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_write_with_timeout",
+        fake_write
+    )
+
+    for name in (
+        "search_emails",
+        "get_categories",
+        "update_categories"
+    ):
+        tools._execute_with_timeout(
+            name, {}, state, tmp_path
+        )
+
+    assert calls == [
+        ("read", "search_emails"),
+        ("read", "get_categories"),
+        ("write", "update_categories")
+    ]
+
