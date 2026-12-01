@@ -38,6 +38,10 @@
 | 20 | Timeout, retry and persistent state verification (D7) | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
 | 21 | Tool performance optimization and Colab verification | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
 | 22 | Timeline tool contracts and proposal type separation | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
+| 23 | Demo notebook, Gemini run in Colab, README and pinned requirements | Loreen | 30.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `notebooks/MailTree_demo.ipynb`, `README.md`, `requirements.txt`, `src/gemini_model.py`, `docs/milestone1.md`, `tests/test_emails_data.py` |
+| 24 | Timeline state models in memory | Loreen | 01.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `tests/test_state.py` |
+| 25 | Tool attempts in the trace, stop on tool failure, comment cleanup | Loreen | 01.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`; cleanup: `src/fake_tools.py`, `src/state.py`, tests, `README.md` |
+| 26 | Run budget 5 × N + 10, transient failure trace, regenerated traces | Loreen | 01–02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `src/agent.py`, `src/make_traces.py`, `tests/test_agent.py`, `tests/test_classification.py`, `tests/test_traces.py`, `docs/traces/`, `README.md`, `docs/milestone1.md` |
  
 ---
  
@@ -410,3 +414,71 @@
   - Tool tests: **58 passed in 7.36s**.
   - Full local test suite: **190 passed in 26.73s**.
 - **Still to do:** Implement the timeline tools, timeline permissions, approval execution and timeline-specific integration tests before registering the tools.
+
+## 23. Demo notebook, Gemini run in Colab, README and pinned requirements – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 30.11.2026
+- **Purpose:** Make the project runnable from one Colab notebook, try the real Gemini model once, and document the state, the limitations and the Gemini results.
+- **Key prompts:**
+  - Notebook with a Colab badge: clone, install, run the tests, demo with the mock model (summary table, full trace of e003, full vs reduced context), optional Gemini part that runs only when a key is set.
+  - Pin the library versions we tested in `requirements.txt`.
+  - README sections on state, memory and known limitations; record the Gemini results in README and milestone1.md.
+- **Integrated parts:** `notebooks/MailTree_demo.ipynb`, `README.md`, `requirements.txt` (pydantic 2.14.4, pytest 9.2.0), default Gemini model in `src/gemini_model.py`, Gemini paragraph in `docs/milestone1.md` §3, a renamed test in `tests/test_emails_data.py`. Merged through pull requests #12 and #13.
+- **Fixes & checks:**
+  - Ran the notebook in Colab with a clean runtime (Run all) on main after pull request #13: **111 passed**.
+  - **Real model run** (Colab, free tier, temperature 0, one run): `gemini-3.8-flash` failed at that time (HTTP 503 and read timeouts; the agent stopped those messages with `model_error` and continued), so the default was changed to `gemini-3.5-flash-lite`. On the first 3 `user_a` emails it reached the same final decisions as the mock, but in more steps (4 / 6 / 9 instead of 3 / 6 / 3) because it repeated identical tool calls. On the context comparison question it gave the same answers as the mock.
+- **Known limitations:** One Gemini run only, on 3 emails; results can change between runs and model versions. The automated tests use the mock model and a fake transport, never the real API.
+
+## 24. Timeline state models in memory – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 01.12.2026
+- **Purpose:** Add the timeline data to the state and memory, so the timeline tools (Hadeel) can build on a fixed interface.
+- **Context provided to the assistant:** Lecturer replies of 01.12, the agreed team decisions on the timeline event and proposals, and the existing `src/state.py`.
+- **Key prompts:**
+  - Add `TimelineEvent` (event id, course, type submission / exam, title, ISO date, unique sources, manual flag, update time) and a per-user `timeline` list in `MailboxMemory`.
+  - Extend `Proposal` with the tool it belongs to (default `update_categories`, so existing code keeps working) and a `TimelineChange`.
+  - Add `timeline_key()`, `new_event_id()` and `find_event()`.
+  - Test save / load, isolation between users, old memory files without a timeline, and invalid events and proposals.
+- **Integrated parts:** `src/state.py`, `tests/test_state.py` (10 new test functions, some parametrized).
+- **Fixes & checks:**
+  - Field names and the meaning of proposal fields for timeline changes were agreed with Hadeel before her tools used them.
+  - Checked that a memory file saved before this change still loads (empty timeline).
+  - Full test suite after the merge: **154 passed**. Merged through pull request #15.
+
+## 25. Tool attempts in the trace, stop on tool failure, comment cleanup – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 01.12.2026
+- **Purpose:** Connect the agent loop to the retry handling inside `run_tool`: show every attempt in the trace, and stop a message cleanly when a tool fails twice.
+- **Key prompts:**
+  - Copy the `attempts` list of every tool result to the trace step as is (retries are not model decisions and do not count in the budget).
+  - When a tool returns `tool_failed`, stop the message (`stopped`, with the tool name and "no change made") and do not ask the model again.
+  - Test with the real `run_tool`, replacing only the low-level execution to inject failures.
+  - Remove personal names and internal decision ids from code comments and test names; fix an outdated comment in `src/fake_tools.py`.
+- **Integrated parts:** `src/agent.py`, `tests/test_agent.py` (5 new tests); cleanup in `src/agent.py`, `src/fake_tools.py`, `src/state.py`, 4 test files and `README.md` (no logic change).
+- **Fixes & checks:**
+  - The tests use the real retry and state-check code; only `tools._execute_with_timeout` is replaced, so no real 10-second wait.
+  - Checked that a write that fails twice leaves the memory unchanged.
+  - Kept the cleanup as a separate pull request so it could be reverted alone.
+  - Full test suite: **159 passed** before and after the cleanup. Merged through pull requests #16 and #17.
+
+## 26. Run budget 5 × N + 10, transient failure trace, regenerated traces – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 01–02.12.2026
+- **Purpose:** Replace the fixed run budget of 150 decisions (the lecturer found it too tight) with a budget that grows with the number of messages, prove it with a real run, and add the transient failure trace.
+- **Key prompts:**
+  - Run budget = 5 decisions per message, shared by the messages of the run; keep 10 per message; stop the current message and leave the next ones untouched when the budget is used up.
+  - Tests: stop in the middle of a run (no tool call after the stop), shared budget, budget used up exactly at the end of a message.
+  - Write a second trace: the first 8 emails with injected timeouts (read retry, write retry after a state check, write that fails twice).
+  - Fix the README and milestone1.md where the retry and budget text was outdated.
+- **Integrated parts:** `run_budget()` in `src/state.py`; `src/agent.py`; `src/make_traces.py` (transient run); tests in `tests/test_agent.py` (4 budget tests), `tests/test_classification.py`, `tests/test_traces.py`; `docs/traces/normal_run.*`, `docs/traces/transient_failure.*`; `README.md`; `docs/milestone1.md`.
+- **Fixes & checks:**
+  - With exactly 5 × N the test of case 12 failed: 3 harder messages needed 19 decisions but got 15, and a single message got only 5 instead of its own limit of 10. Loreen chose 5 × N + 10 (one hard message in reserve); Hadeel was informed.
+  - Real run (MockModel, real tools), generated on Loreen's PC with `python -m src.make_traces`: 36 of 36 messages, **142 decisions of 190**, 0 stopped. The transient run (real `run_tool`, simulated timeouts) shows the three expected cases; the message whose write failed twice stays unclassified.
+  - The first README draft said writes take 0.1–0.4 s; the trace from Loreen's Windows PC showed 0.34–0.62 s, so the text was corrected to 0.15–0.6 s.
+  - Removed duplicate section headings in `README.md` and `docs/milestone1.md`.
+  - Full test suite: **162 passed** (pull request #18) and **191 passed** (pull request #21) on Windows; Google Colab after a clean runtime: **191 passed**. Before each merge the assistant also ran the tests on a fresh clone of the branch.
+- **Known limitations:** The traces use the MockModel, not a real LLM; the timeouts in the transient trace are injected, not real network or tool failures.
