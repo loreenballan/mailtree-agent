@@ -5,7 +5,7 @@ Two kinds of state (lesson 3):
   Every change goes through apply_event(), which returns a NEW state.
 - MailboxMemory: long-term, one per user (namespace = user_id), saved as
   data/runtime/<user_id>.json between runs. Holds the category tree,
-  assignments, proposals and the timeline (submissions / exams, D1).
+  assignments, proposals and the timeline (submissions / exams).
 
 Context management (lesson 3): build_context() is the ONE function that
 decides what reaches the model (full history vs reduced context).
@@ -68,7 +68,7 @@ class Assignment(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Timeline (decision D1): submissions and exams found in emails
+# Timeline: submissions and exams found in emails
 # ---------------------------------------------------------------------------
 TimelineType = Literal["submission", "exam"]
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -173,7 +173,7 @@ class Proposal(BaseModel):
     # Set by trusted code when the USER decides (CLI), never by the model:
     approval_id: str | None = None   # one-time id of the approval (status "approved")
     decided_at: str | None = None    # ISO time of the approval / rejection (audit)
-    # D1: which tool the proposal belongs to
+    # which tool the proposal belongs to
     tool: Literal["update_categories", "update_timeline"] = "update_categories"
     timeline: TimelineChange | None = None
 
@@ -191,7 +191,7 @@ class Proposal(BaseModel):
             if self.timeline is not None:
                 raise ValueError("a category proposal has no timeline change")
             return self
-        # update_timeline: only a change of a manual event waits for the user (D3)
+        # update_timeline: only a change of a manual event waits for the user
         if self.timeline is None:
             raise ValueError("a timeline proposal needs a timeline change")
         if self.action != "change_manual" or self.timeline.action != "update":
@@ -216,7 +216,7 @@ class MailboxMemory(BaseModel):
     categories: list[Category] = Field(default_factory=_default_categories)
     assignments: dict[str, Assignment] = Field(default_factory=dict)  # message_id -> assignment
     proposals: list[Proposal] = Field(default_factory=list)
-    timeline: list[TimelineEvent] = Field(default_factory=list)  # D1, per user
+    timeline: list[TimelineEvent] = Field(default_factory=list)  # per user
 
     def find_event(self, course: str, type_: str, title: str) -> TimelineEvent | None:
         """The event with this identity (course + type + title), or None."""

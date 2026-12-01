@@ -211,7 +211,7 @@ def test_save_trace_writes_one_json_line_per_step(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# D7: retries inside run_tool -> "attempts" in the trace; tool_failed stops
+# Retries inside run_tool -> "attempts" in the trace; tool_failed stops
 # These use the REAL run_tool; only the low-level execution is faked.
 # ---------------------------------------------------------------------------
 TIMEOUT = {"attempt": 1, "status": "error", "code": "timeout", "transient": True}

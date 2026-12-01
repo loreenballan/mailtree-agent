@@ -1,10 +1,10 @@
 """MOCK / TEST DOUBLE: a fake update_categories with a simple permission gate.
 
-Why it exists: the real write tool (update_categories + authorize() in
-tools.py / permissions.py) is Hadeel's part and is not on main yet. This fake
-lets us test the classification rules and the approvals flow of the agent
-loop now. It is NOT the project's write tool and must not replace it:
-when Hadeel's tool is merged, traces and the demo use the real run_tool.
+Why it exists: it was written before the real write tool (update_categories
++ authorize() in tools.py / permissions.py) existed, to test the
+classification rules and the approvals flow of the agent loop. It is NOT the
+project's write tool and must not replace it: traces and the demo use the
+real run_tool. It is kept only as a fast, deterministic test double.
 
 What it does (rules from proposal v4, section 6, simplified):
   open_main   -> ALLOW if >= 3 distinct waiting messages, < 6 mains, new name
@@ -12,7 +12,7 @@ What it does (rules from proposal v4, section 6, simplified):
   assign      -> ALLOW; a message the user set manually -> NEEDS_APPROVAL
   otherwise   -> DENY -> error "permission_denied" with the reason
 Reads go to the REAL read tools (run_tool) on the same memory directory.
-Input is validated with Hadeel's UpdateCategoriesInput model.
+Input is validated with the UpdateCategoriesInput model from tools.py.
 Proposal ids here are simple counters (p001, ...) so traces are repeatable;
 the real tool should create one-time ids.
 """
@@ -132,7 +132,7 @@ def fake_update_categories(args: dict[str, Any], state: RunState, base_dir: Path
 
 
 def fake_approve(user_id: str, proposal_id: str, base_dir: Path | str) -> MailboxMemory:
-    """MOCK user approval (the real one is in Hadeel's CLI). Only the user calls
+    """MOCK user approval (the real one is in the CLI). Only the user calls
     this; the model has no tool that reaches it."""
     memory = load_memory(user_id, base_dir)
     prop = next(p for p in memory.proposals if p.id == proposal_id and p.status == "pending")

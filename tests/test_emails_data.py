@@ -31,10 +31,10 @@ def test_ids_unique_and_well_formed():
         date.fromisoformat(e["date"])  # YYYY-MM-DD
 
 
-def test_loreen_range_e021_to_e040():
-    mine = [e for e in _emails() if 21 <= int(e["id"][1:]) <= 40]
-    assert [e["id"] for e in mine] == [f"e{n:03d}" for n in range(21, 41)]
-    assert all(21 <= int(e["thread_id"][1:]) <= 40 for e in mine)
+def test_range_e021_to_e040():
+    part = [e for e in _emails() if 21 <= int(e["id"][1:]) <= 40]
+    assert [e["id"] for e in part] == [f"e{n:03d}" for n in range(21, 41)]
+    assert all(21 <= int(e["thread_id"][1:]) <= 40 for e in part)
 
 
 def test_both_mailboxes_have_emails():

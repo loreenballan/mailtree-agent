@@ -1,4 +1,4 @@
-"""Tests for src/state.py: memory isolation between users + run-state rules + timeline (D1).
+"""Tests for src/state.py: memory isolation between users + run-state rules + timeline.
 
 Every test uses pytest's tmp_path, so nothing is written to the real data/runtime/.
 """
@@ -163,7 +163,7 @@ def test_proposal_decision_fields_are_optional_and_consistent(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Timeline (decision D1)
+# Timeline
 # ---------------------------------------------------------------------------
 def _event(**kw) -> TimelineEvent:
     data = dict(event_id="t_hw3", course="Data Structures", type="submission",
@@ -210,7 +210,7 @@ def test_timeline_of_user_a_not_visible_to_user_b(tmp_path):
 
 
 def test_old_memory_file_without_timeline_still_loads(tmp_path):
-    # a file saved by main before D1: no "timeline", proposals without "tool"
+    # a file saved before the timeline existed: no "timeline", proposals without "tool"
     (tmp_path / "user_a.json").write_text(
         '{"user_id": "user_a", "categories": [{"id": "ads", "name": "פרסומות", "parent_id": null}],'
         ' "assignments": {}, "proposals": [{"id": "p1", "action": "propose_sub",'
@@ -260,7 +260,7 @@ def test_timeline_proposal_saved_and_loaded(tmp_path):
     p = load_memory("user_a", tmp_path).proposals[0]
     assert p.tool == "update_timeline"
     assert p.timeline.date == "2026-12-20" and p.timeline.event_id == "t_hw3"
-    # approval metadata (Hadeel's PR) works the same for timeline proposals
+    # approval metadata (approval_id, decided_at) works the same for timeline proposals
     done = Proposal.model_validate({**p.model_dump(), "status": "approved", "approval_id": "a1",
                                     "decided_at": "2026-12-01T16:00:00+02:00"})
     assert done.timeline == p.timeline
