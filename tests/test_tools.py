@@ -9,6 +9,8 @@ import src.tools as tools
 from threading import Event
 import multiprocessing
 import time
+import pytest
+from pydantic import ValidationError
 
 from src.state import (
     RunState,
@@ -19,7 +21,9 @@ from src.state import (
     MailboxMemory,
     load_memory,
     save_memory,
-    Proposal
+    Proposal,
+    TimelineEvent,
+    TimelineChange
 )
 
 from src.tools import run_tool, load_emails
@@ -1769,3 +1773,326 @@ def test_slow_write_process_cannot_save_after_termination(tmp_path):
 
         parent_conn.close()
         child_conn.close()
+
+def test_check_timeline_valid_input():
+    """Accept required fields and optional timeline filters."""
+
+    result = tools.CheckTimelineInput(
+        course="Python",
+        type="submission"
+    )
+
+    assert result.course == "Python"
+    assert result.type == "submission"
+    assert result.title is None
+    assert result.date_text is None
+    assert result.source_id is None
+
+    result = tools.CheckTimelineInput(
+        course="Python",
+        type="exam",
+        title="Final Exam",
+        date_text="2026-12-20",
+        source_id="e001"
+    )
+
+    assert result.title == "Final Exam"
+    assert result.date_text == "2026-12-20"
+    assert result.source_id == "e001"
+
+@pytest.mark.parametrize("args", [
+    {"type": "exam"},
+    {"course": "Python"},
+    {"course": " ", "type": "exam"},
+    {"course": "Python", "type": "meeting"},
+    {"course": "Python", "type": "exam", "title": ""},
+    {"course": "Python", "type": "exam", "user_id": "user_b"},
+])
+def test_check_timeline_invalid_input(args):
+    """Reject invalid or unauthorized input fields."""
+
+    with pytest.raises(ValidationError):
+        tools.CheckTimelineInput.model_validate(args)
+
+def test_update_timeline_valid_input():
+    """Accept valid create and update requests."""
+
+    args = {
+        "course": "Python",
+        "type": "submission",
+        "title": "HW3",
+        "date": "2026-12-20",
+        "sources": ["e001"]
+    }
+
+    created = tools.UpdateTimelineInput(
+        action="create",
+        **args
+    )
+
+    assert created.action == "create"
+    assert created.event_id is None
+
+    updated = tools.UpdateTimelineInput(
+        action="update",
+        event_id="t_123",
+        **args
+    )
+
+    assert updated.action == "update"
+    assert updated.event_id == "t_123"
+    assert updated.date == "2026-12-20"
+    assert updated.sources == ["e001"]
+
+@pytest.mark.parametrize("changes", [
+    {"action": "delete"},
+    {"type": "meeting"},
+    {"course": ""},
+    {"title": " "},
+    {"date": "20/12/2026"},
+    {"date": "2026-02-30"},
+    {"sources": []},
+    {"sources": [""]},
+    {"sources": ["e001", "e001"]},
+    {"action": "update"},
+    {"event_id": "t_123"},
+    {"action": "update", "event_id": "invalid"},
+    {"user_id": "user_b"},
+])
+def test_update_timeline_invalid_input(changes):
+    """Reject invalid timeline write requests."""
+
+    args = {
+        "action": "create",
+        "course": "Python",
+        "type": "submission",
+        "title": "HW3",
+        "date": "2026-12-20",
+        "sources": ["e001"]
+    }
+
+    args.update(changes)
+
+    with pytest.raises(ValidationError):
+        tools.UpdateTimelineInput.model_validate(args)
+
+def test_timeline_tools_not_registered(tmp_path):
+    """Do not expose timeline tools before implementation is complete."""
+
+    state = _make_state()
+
+    for name in ("check_timeline", "update_timeline"):
+
+        assert name not in tools.TOOL_CONTRACTS
+        assert name not in tools.TOOL_INPUT_MODELS
+
+        result = run_tool(
+            name,
+            {},
+            state,
+            base_dir=tmp_path
+        )
+
+        assert result["status"] == "error"
+        assert result["error"]["type"] == "unknown_tool"
+        assert result["attempts"] == []
+
+def test_timeline_contract_fields():
+    """Verify required timeline contract fields."""
+
+    check_contract = tools.CHECK_TIMELINE_CONTRACT
+    update_contract = tools.UPDATE_TIMELINE_CONTRACT
+
+    assert check_contract["name"] == "check_timeline"
+    assert update_contract["name"] == "update_timeline"
+
+    assert set(
+        check_contract["input_schema"]["required"]
+    ) == {
+        "course",
+        "type"
+    }
+
+    assert set(
+        update_contract["input_schema"]["required"]
+    ) == {
+        "action",
+        "course",
+        "type",
+        "title",
+        "date",
+        "sources"
+    }
+
+    assert set(
+        check_contract["output_schema"]["required"]
+    ) == {
+        "events",
+        "parsed_date",
+        "date_in_source"
+    }
+
+    assert len(
+        update_contract["output_schema"]["oneOf"]
+    ) == 2
+
+    assert check_contract["input_schema"]["additionalProperties"] is False
+    assert update_contract["input_schema"]["additionalProperties"] is False
+
+
+def test_category_dedupe_ignores_timeline_proposals(
+    tmp_path, monkeypatch
+):
+    """Do not reuse timeline proposals for category updates."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    # Deliberately use the same ID in both namespaces
+    shared_id = "t_shared"
+
+    memory.categories.extend([
+        Category(id="c1", name="Courses"),
+        Category(id=shared_id, name="Exams")
+    ])
+
+    memory.assignments["e001"] = Assignment(
+        category_id="c1",
+        manual=True
+    )
+
+    memory.timeline.append(
+        TimelineEvent(
+            event_id=shared_id,
+            course="Python",
+            type="exam",
+            title="Final Exam",
+            date="2026-12-15",
+            sources=["e002"],
+            manual=True
+        )
+    )
+
+    memory.proposals.append(
+        Proposal(
+            id="p_timeline",
+            tool="update_timeline",
+            action="change_manual",
+            message_ids=["e001"],
+            target_id=shared_id,
+            timeline=TimelineChange(
+                action="update",
+                event_id=shared_id,
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2026-12-20",
+                sources=["e001"]
+            )
+        )
+    )
+
+    save_memory(memory, tmp_path)
+
+    # Isolate proposal matching from permission logic
+    monkeypatch.setattr(
+        tools,
+        "authorize",
+        lambda *args: (
+            tools.NEEDS_APPROVAL,
+            "Approval required."
+        )
+    )
+
+    result = tools.update_categories(
+        action="assign",
+        message_ids=["e001"],
+        name=None,
+        target_id=shared_id,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+    assert result["data"]["proposal_id"] != "p_timeline"
+
+    updated = load_memory(state.user_id, tmp_path)
+
+    assert len(updated.proposals) == 2
+
+    assert updated.proposals[0].tool == "update_timeline"
+    assert updated.proposals[1].tool == "update_categories"
+
+    # Existing timeline and assignments must remain unchanged
+    assert updated.timeline == memory.timeline
+    assert updated.assignments == memory.assignments
+
+
+def test_category_state_check_ignores_timeline_proposals(
+    tmp_path
+):
+    """Never recover a timeline proposal as a category proposal."""
+
+    state = _make_state()
+    memory = MailboxMemory(user_id=state.user_id)
+
+    shared_id = "t_shared"
+
+    memory.categories.append(
+        Category(id=shared_id, name="Exams")
+    )
+
+    memory.timeline.append(
+        TimelineEvent(
+            event_id=shared_id,
+            course="Python",
+            type="exam",
+            title="Final Exam",
+            date="2026-12-15",
+            sources=["e002"],
+            manual=True
+        )
+    )
+
+    memory.proposals.append(
+        Proposal(
+            id="p_timeline",
+            tool="update_timeline",
+            action="change_manual",
+            message_ids=["e001"],
+            target_id=shared_id,
+            timeline=TimelineChange(
+                action="update",
+                event_id=shared_id,
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2026-12-20",
+                sources=["e001"]
+            )
+        )
+    )
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id, tmp_path
+    ).model_dump()
+
+    result = tools._check_write_state(
+        {
+            "action": "assign",
+            "message_ids": ["e001"],
+            "name": None,
+            "target_id": shared_id
+        },
+        state,
+        tmp_path
+    )
+
+    assert result is None
+
+    assert load_memory(
+        state.user_id, tmp_path
+    ).model_dump() == before
