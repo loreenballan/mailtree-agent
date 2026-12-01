@@ -31,11 +31,29 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # Limits (proposal v4, sections 2 and 9). Shared with tools.py / permissions.py.
 # ---------------------------------------------------------------------------
 MAX_STEPS_PER_MESSAGE = 10   # decisions per message
-MAX_STEPS_PER_RUN = 150      # decisions per run (checked by agent.py)
+RUN_STEPS_PER_MESSAGE = 5    # run budget: 5 decisions per message ...
+RUN_RESERVE = MAX_STEPS_PER_MESSAGE  # ... + room for one message that needs all 10
 MAX_RETRIES = 1              # one retry per tool call
 MAX_MAINS = 6                # main categories, not counting "פרסומות"
 MAX_SUBS_PER_MAIN = 3
 OPEN_THRESHOLD = 3           # distinct messages needed to open / propose
+
+
+def run_budget(n_messages: int) -> int:
+    """Decisions allowed for a whole run of n messages: 5 x n + 10.
+
+    Checked by agent.py. The budget is shared by all messages of the run: one
+    message may still use up to MAX_STEPS_PER_MESSAGE, as long as the run in
+    total stays within the budget. 5 per message is the average we plan for
+    (the full mailbox run uses less than 4); the reserve of 10 keeps a small
+    run from stopping just because it has one hard message (with 5 x n only,
+    a single message would get 5 decisions instead of its own limit of 10).
+    A fixed number (150) was too tight for a big mailbox.
+    """
+    if n_messages < 0:
+        raise ValueError("n_messages must be >= 0")
+    return RUN_STEPS_PER_MESSAGE * n_messages + RUN_RESERVE
+
 
 # Fixed ids. "טרם סווגו" is not a category: it is the assignment value of a
 # message that waits. A message assigned to a main category itself (not to a

@@ -6,7 +6,8 @@ Lesson 1/2 rules applied here:
   never executed, and the structured error goes back to the model.
 - Every decision is written to the trace (executed / rejected and why).
 - Stop conditions: final, clarify, step budget per message (10, enforced by
-  apply_event), step budget per run (150), model failure.
+  apply_event), step budget per run (5 x number of messages + 10, shared by
+  all messages of the run), model failure.
 - user_id comes from the session (CLI / test), never from the model.
 
 Approvals: when update_categories returns ok + "pending" + proposal_id, the
@@ -34,7 +35,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from src.model import Clarify, Final, Model, ToolCall, parse_decision
-from src.state import MAX_STEPS_PER_RUN, RunState, apply_event
+from src.state import RunState, apply_event, run_budget
 from src.tools import TOOL_CONTRACTS, err, run_tool
 
 EMAILS_PATH = Path(__file__).resolve().parent.parent / "data" / "emails.json"
@@ -81,9 +82,13 @@ def run_message(
     model: Model,
     *,
     tool_runner: ToolRunner = run_tool,
-    run_steps_left: int = MAX_STEPS_PER_RUN,
+    run_steps_left: int | None = None,
 ) -> MessageResult:
-    """Run the loop for one new message until a stop condition."""
+    """Run the loop for one new message until a stop condition.
+
+    run_steps_left: decisions still left in the run budget (run_mailbox passes
+    it). None = a single message outside a run: only its own limit (10) holds.
+    """
     if email.get("mailbox") != user_id:
         # Session error, not a model error: never process another user's mail.
         raise ValueError(f"email {email.get('id')} is not in mailbox {user_id}")
@@ -93,10 +98,11 @@ def run_message(
     trace: list[dict[str, Any]] = []
 
     while True:
-        if state.step >= run_steps_left:
+        if run_steps_left is not None and state.step >= run_steps_left:
             state = apply_event(state, "error", {
                 "type": "run_budget_exhausted",
-                "message": f"reached {MAX_STEPS_PER_RUN} decisions in this run"})
+                "message": f"run budget used up after {state.step} decisions "
+                           f"of message {state.message_id}"})
             return _stopped(state, trace)
 
         state = apply_event(state, "decision")  # step += 1, or budget_exhausted
@@ -270,14 +276,22 @@ def run_mailbox(
     *,
     tool_runner: ToolRunner = run_tool,
 ) -> list[MessageResult]:
-    """Process new messages one by one; stop when the run budget (150) is used."""
+    """Process new messages one by one; stop when the run budget is used.
+
+    Run budget = 5 x len(emails) + 10 decisions, shared by all messages: a
+    message that finishes early leaves more for the others. When the budget
+    is used up, the current message stops ("run_budget_exhausted") and the
+    messages after it are not touched (they are not in the results and stay
+    as they were, so the next run can take them).
+    """
+    budget = run_budget(len(emails))
     results: list[MessageResult] = []
     used = 0
     for email in emails:
-        if used >= MAX_STEPS_PER_RUN:
+        if used >= budget:
             break
         res = run_message(email, user_id, model, tool_runner=tool_runner,
-                          run_steps_left=MAX_STEPS_PER_RUN - used)
+                          run_steps_left=budget - used)
         used += res.state.step
         results.append(res)
         if res.state.error and res.state.error.get("type") == "run_budget_exhausted":

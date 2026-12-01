@@ -26,12 +26,12 @@ results of this run. The **code decides what actually runs** (`src/agent.py`):
 is recorded in `RunState.pending_proposals` and in the trace; the write is not
 done, and only the user can approve (there is no approve tool for the model).
 A pending result without a `proposal_id` is rejected (`invalid_tool_result`).
-**Stop conditions:** final, clarify, 10 decisions per message, 150 per run,
+**Stop conditions:** final, clarify, 10 decisions per message, 5 × N + 10 per run of N messages,
 model error. Retries happen only inside `run_tool`; the agent never retries.
 
 **Result (normal run, `docs/traces/normal_run.jsonl`).** All 36 emails of
 `user_a` in arrival order, MockModel, real tools, empty memory at the start
-(`python -m src.make_traces`): 142 decisions (budget 150), 0 stopped,
+(`python -m src.make_traces`): 142 decisions (run budget 5 × 36 + 10 = 190), 0 stopped,
 23 writes done, 9 pending, 0 errors. 3 main categories opened at the 3rd
 distinct message (מלגות, מזכירות, קורסים), 5 ads, 1 clarification (e033),
 1 duplicate not counted (e023), sub-category proposals for the 4 courses

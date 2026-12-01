@@ -14,12 +14,12 @@ from src.fake_tools import fake_approve, make_runner
 from src.model import MockModel, ScriptedModel, mock_topic
 from src.state import (
     ADS_ID,
-    MAX_STEPS_PER_RUN,
     UNCLASSIFIED,
     Assignment,
     Category,
     MailboxMemory,
     load_memory,
+    run_budget,
     save_memory,
 )
 from src.tools import ok
@@ -257,7 +257,8 @@ def test_full_mailbox_run_is_in_budget_and_deterministic(tmp_path):
         runs.append([{k: v for k, v in t.items() if k != "latency_ms"}
                      for r in results for t in r.trace])
         assert len(results) == len(A)
-        assert sum(r.state.step for r in results) <= MAX_STEPS_PER_RUN
+        assert sum(r.state.step for r in results) <= run_budget(len(A))
+        assert all(r.outcome != "stopped" for r in results)
     assert runs[0] == runs[1]
 
     memory = load_memory("user_a", tmp_path / "a")

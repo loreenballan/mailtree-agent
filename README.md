@@ -157,8 +157,9 @@ Full details: [docs/milestone1.md §2](docs/milestone1.md#2-state-schema-and-rat
 | Changed by | `apply_event()` only (frozen model) | tools (after `authorize()`) and the user (CLI approve/reject) |
 
 - **Limits** (constants in `src/state.py`, enforced in `apply_event` / `agent.py`):
-  ≤ 10 decisions per message (`budget_exhausted`), ≤ 150 per run
-  (`run_budget_exhausted`), 1 retry per tool call (`retry_exhausted`).
+  ≤ 10 decisions per message (`budget_exhausted`), ≤ 5 × N + 10 per run of
+  N messages, shared by the messages (`run_budget_exhausted`; the messages
+  after the stop are not touched), 1 retry per tool call (`retry_exhausted`).
 - **Isolation:** `user_id` comes from the session, never from the model. An
   invalid id or a memory file of another user is refused; two users' runs and
   memories never mix (tests in `tests/test_state.py`, `tests/test_context.py`,
