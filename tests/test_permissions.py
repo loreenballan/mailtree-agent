@@ -4,6 +4,7 @@ Permission checks must not modify mailbox memory
 or execute category updates.
 """
 import json
+from datetime import datetime, timezone
 
 import pytest
 import src.permissions as permissions
@@ -18,6 +19,8 @@ from src.state import (
     UNCLASSIFIED,
     MAX_MAINS,
     MAX_SUBS_PER_MAIN,
+    load_memory,
+    save_memory,
 )
 
 from src.permissions import (
@@ -494,6 +497,7 @@ def test_other_user_memory_denied(mock_emails):
     assert "memory does not belong to the current user" in reason
     assert memory.model_dump() == before
 
+
 def test_approve_subcategory_proposal(mock_emails):
     """Apply a subcategory proposal after human approval."""
 
@@ -557,11 +561,24 @@ def test_approve_subcategory_proposal(mock_emails):
         assert assignment.category_id == subcategory.id
         assert assignment.manual is True
 
-    # Verify that the proposal is marked as approved
-    assert updated_memory.proposals[0].status == "approved"
+    # Verify the approved proposal and its metadata
+    proposal = updated_memory.proposals[0]
+
+    assert proposal.status == "approved"
+    assert proposal.approval_id == approval_id
+    assert proposal.decided_at is not None
+
+    # Verify that the decision timestamp is valid and uses UTC
+    decision_time = datetime.fromisoformat(
+        proposal.decided_at
+    )
+
+    assert decision_time.tzinfo == timezone.utc
 
     # The original memory must remain unchanged
     assert memory.model_dump() == before
+
+
 
 def test_approve_manual_assignment_change(mock_emails):
     """Apply a manual assignment change after human approval."""
@@ -611,14 +628,27 @@ def test_approve_manual_assignment_change(mock_emails):
     assert assignment.category_id == "c2"
     assert assignment.manual is True
 
-    # Verify that the proposal was processed
-    assert updated_memory.proposals[0].status == "approved"
+    # Verify the approved proposal and its metadata
+    proposal = updated_memory.proposals[0]
+
+    assert proposal.status == "approved"
+    assert proposal.approval_id == approval_id
+    assert proposal.decided_at is not None
+
+    # Verify that the decision timestamp is valid and uses UTC
+    decision_time = datetime.fromisoformat(
+        proposal.decided_at
+    )
+
+    assert decision_time.tzinfo == timezone.utc
 
     # No new categories should be created
     assert updated_memory.model_dump()["categories"] == before["categories"]
 
     # The original memory must remain unchanged
     assert memory.model_dump() == before
+
+
 
 def test_reject_proposal(mock_emails):
     """Reject a proposal without modifying categories or assignments."""
@@ -661,8 +691,19 @@ def test_reject_proposal(mock_emails):
         memory
     )
 
-    # Verify that the proposal was rejected
-    assert updated_memory.proposals[0].status == "rejected"
+    # Verify the rejected proposal and its metadata
+    proposal = updated_memory.proposals[0]
+
+    assert proposal.status == "rejected"
+    assert proposal.approval_id is None
+    assert proposal.decided_at is not None
+
+    # Verify that the rejection timestamp is valid and uses UTC
+    decision_time = datetime.fromisoformat(
+        proposal.decided_at
+    )
+
+    assert decision_time.tzinfo == timezone.utc
 
     # Verify that categories and assignments remain unchanged
     after = updated_memory.model_dump()
@@ -672,6 +713,131 @@ def test_reject_proposal(mock_emails):
 
     # The original memory must remain unchanged
     assert memory.model_dump() == before
+
+
+def test_proposal_decisions_persist(mock_emails, tmp_path):
+    """Preserve approval and rejection metadata after saving and reloading."""
+
+    state = _make_state()
+    memory = _make_memory()
+
+    # Create two main categories
+    memory.categories.extend([
+        Category(id="c1", name="Courses"),
+        Category(id="c2", name="Exams")
+    ])
+
+    # Simulate existing manual assignments
+    for mid in ["e001", "e002"]:
+        memory.assignments[mid] = Assignment(
+            category_id="c1",
+            manual=True
+        )
+
+    # Create two pending proposals
+    memory.proposals.extend([
+        Proposal(
+            id="p1",
+            action="change_manual",
+            message_ids=["e001"],
+            target_id="c2",
+            name=None,
+            status="pending"
+        ),
+        Proposal(
+            id="p2",
+            action="change_manual",
+            message_ids=["e002"],
+            target_id="c2",
+            name=None,
+            status="pending"
+        )
+    ])
+
+    # Verify that pending proposals have no decision metadata
+    for proposal in memory.proposals:
+        assert proposal.approval_id is None
+        assert proposal.decided_at is None
+
+    # Approve the first proposal
+    updated_memory, approval_id = approve_proposal(
+        "p1",
+        state,
+        memory
+    )
+
+    # Reject the second proposal
+    updated_memory = reject_proposal(
+        "p2",
+        state,
+        updated_memory
+    )
+
+    # Save the updated memory to a temporary JSON file
+    saved_path = save_memory(
+        updated_memory,
+        tmp_path
+    )
+
+    assert saved_path.is_file()
+
+    # Reload memory from disk
+    restored_memory = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    # Verify that all memory data survived the round trip
+    assert (
+        restored_memory.model_dump()
+        == updated_memory.model_dump()
+    )
+
+    # Find the restored proposals
+    proposals = {
+        proposal.id: proposal
+        for proposal in restored_memory.proposals
+    }
+
+    approved = proposals["p1"]
+    rejected = proposals["p2"]
+
+    # Verify persisted approval metadata
+    assert approved.status == "approved"
+    assert approved.approval_id == approval_id
+    assert approved.decided_at is not None
+
+    # Verify persisted rejection metadata
+    assert rejected.status == "rejected"
+    assert rejected.approval_id is None
+    assert rejected.decided_at is not None
+
+    # Verify that both timestamps use UTC
+    assert (
+        datetime.fromisoformat(approved.decided_at).tzinfo
+        == timezone.utc
+    )
+
+    assert (
+        datetime.fromisoformat(rejected.decided_at).tzinfo
+        == timezone.utc
+    )
+
+    # Only the approved assignment should have changed
+    assert restored_memory.assignments["e001"].category_id == "c2"
+    assert restored_memory.assignments["e002"].category_id == "c1"
+
+    # Prevent executing a previously approved proposal after reloading
+    with pytest.raises(
+        ValueError,
+        match="already been processed"
+    ):
+        approve_proposal(
+            "p1",
+            state,
+            restored_memory
+        )
+
 
 def test_proposal_cannot_be_approved_twice(mock_emails):
     """Prevent repeated execution of an approved proposal."""

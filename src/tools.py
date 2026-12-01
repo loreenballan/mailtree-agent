@@ -7,6 +7,7 @@ All tool results follow a structured success or error format.
 import json
 from pathlib import Path
 from typing import Literal
+import multiprocessing
 
 from pydantic import (
     BaseModel,
@@ -20,6 +21,7 @@ from src.state import (
     ADS_ID,
     UNCLASSIFIED,
     RUNTIME_DIR,
+    MAX_RETRIES,
     RunState,
     Category,
     Assignment,
@@ -46,6 +48,8 @@ EMAILS_PATH = (
     / "emails.json"
 )
 
+# Maximum execution time for each tool attempt in seconds
+TOOL_TIMEOUT_SECONDS = 10
 
 # Input validation model for searching emails
 class SearchEmailsInput(BaseModel):
@@ -360,15 +364,71 @@ def err(kind: str, msg: str, retryable: bool = False) -> dict:
 
 # Build a complete output schema for a tool
 def build_output_schema(data_schema: dict) -> dict:
+
+    """Build a structured tool output schema with execution history."""
+
+    attempts_schema = {
+        "type": "array",
+        "items": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "attempt": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "status": {"const": "ok"}
+                    },
+                    "required": ["attempt", "status"],
+                    "additionalProperties": False
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "attempt": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "status": {"const": "error"},
+                        "code": {"type": "string"},
+                        "transient": {"type": "boolean"}
+                    },
+                    "required": [
+                        "attempt",
+                        "status",
+                        "code",
+                        "transient"
+                    ],
+                    "additionalProperties": False
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "state_check": {"type": "string"},
+                        "applied": {
+                            "type": ["boolean", "null"]
+                        }
+                    },
+                    "required": ["state_check", "applied"],
+                    "additionalProperties": False
+                }
+            ]
+        }
+    }
+
     return {
         "oneOf": [
             {
                 "type": "object",
                 "properties": {
                     "status": {"const": "ok"},
-                    "data": data_schema
+                    "data": data_schema,
+                    "attempts": attempts_schema
                 },
-                "required": ["status", "data"],
+                "required": [
+                    "status", "data", "attempts"
+                ],
                 "additionalProperties": False
             },
             {
@@ -386,13 +446,17 @@ def build_output_schema(data_schema: dict) -> dict:
                             "type", "message", "retryable"
                         ],
                         "additionalProperties": False
-                    }
+                    },
+                    "attempts": attempts_schema
                 },
-                "required": ["status", "error"],
+                "required": [
+                    "status", "error", "attempts"
+                ],
                 "additionalProperties": False
             }
         ]
     }
+
 
 
 # Register the three tool contracts
@@ -637,7 +701,8 @@ def update_categories(
                 else "change_manual"
             )
 
-            # Reuse an identical pending proposal
+            # Reuse pending subcategory proposals by parent and name.
+            # Manual assignment proposals must also match message IDs.
             for existing in memory.proposals:
                 if (
                     existing.status == "pending"
@@ -645,12 +710,15 @@ def update_categories(
                     and existing.target_id == target_id
                     and (existing.name or "").strip().casefold()
                     == (name or "").strip().casefold()
-                    and set(existing.message_ids) == set(message_ids)
+                    and (
+                        proposal_action == "propose_sub"
+                        or set(existing.message_ids) == set(message_ids)
+                    )
                 ):
                     return ok({
                         "result": "pending",
                         "proposal_id": existing.id,
-                        "reason": "An identical proposal is already pending."
+                        "reason": "A matching proposal is already pending."
                     })
 
             proposal = Proposal(
@@ -756,6 +824,7 @@ def update_categories(
 
 
 
+
 # Register input validation models for all tools
 TOOL_INPUT_MODELS = {
     "search_emails": SearchEmailsInput,
@@ -764,57 +833,14 @@ TOOL_INPUT_MODELS = {
 }
 
 
-# Central tool dispatcher
-def run_tool(
+def _execute_tool_once(
     name: str,
-    raw_args: dict,
+    args: dict,
     state: RunState,
-    base_dir=None
+    base_dir
 ) -> dict:
 
-    # Reject unknown tools
-    if name not in TOOL_INPUT_MODELS:
-        return err(
-            "unknown_tool",
-            "The requested tool does not exist."
-        )
-
-    # Check that arguments are a dictionary
-    if not isinstance(raw_args, dict):
-        return err(
-            "invalid_input",
-            "Tool arguments must be a dictionary."
-        )
-
-    # User identity must come from the session
-    if "user_id" in raw_args:
-        return err(
-            "invalid_input",
-            "user_id must come from the session."
-        )
-
-    # Use the default runtime directory if none is provided
-    if base_dir is None:
-        base_dir = RUNTIME_DIR
-
-    # Validate tool arguments before execution
-    try:
-        input_model = TOOL_INPUT_MODELS[name]
-        validated_args = input_model.model_validate(raw_args)
-        args = validated_args.model_dump()
-
-    except ValidationError as exc:
-        errors = []
-
-        for error in exc.errors():
-            field = ".".join(str(part) for part in error["loc"])
-            field = field or "input"
-            errors.append(f"{field}: {error['msg']}")
-
-        return err(
-            "invalid_input",
-            "; ".join(errors)
-        )
+    """Execute a validated tool request once."""
 
     # Execute the email search tool
     if name == "search_emails":
@@ -839,3 +865,520 @@ def run_tool(
             state=state,
             base_dir=base_dir
         )
+
+    # Fail closed for unsupported tools
+    return err(
+        "unknown_tool",
+        "The requested tool does not exist."
+    )
+
+
+def _tool_worker(
+    connection,
+    name: str,
+    args: dict,
+    state: RunState,
+    base_dir
+) -> None:
+
+    """Execute a tool in a separate process and send its result."""
+
+    try:
+        # Execute the validated tool request
+        result = _execute_tool_once(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+        # Send the structured result to the parent process
+        connection.send(result)
+
+    except TimeoutError:
+        # Report a transient timeout error
+        connection.send(
+            err(
+                "timeout",
+                "Tool execution timed out.",
+                retryable=True
+            )
+        )
+
+    except Exception as exc:
+        # Report unexpected execution failures
+        connection.send(
+            err(
+                "tool_failed",
+                f"Tool execution failed: {exc}",
+                retryable=False
+            )
+        )
+
+    finally:
+        # Always close the communication connection
+        connection.close()
+
+
+def _execute_with_timeout(
+    name: str,
+    args: dict,
+    state: RunState,
+    base_dir
+) -> dict:
+
+    """Execute one tool attempt with a time limit."""
+
+    # Use a process context compatible with Windows and Linux
+    context = multiprocessing.get_context("spawn")
+
+    # Create a one-way communication channel
+    parent_conn, child_conn = context.Pipe(duplex=False)
+
+    # Create a separate process for tool execution
+    process = context.Process(
+        target=_tool_worker,
+        args=(
+            child_conn,
+            name,
+            args,
+            state,
+            base_dir
+        )
+    )
+
+    try:
+        # Start the worker process
+        process.start()
+
+        # Close the parent's copy of the sending connection
+        child_conn.close()
+
+        # Wait for a result within the allowed time
+        if parent_conn.poll(TOOL_TIMEOUT_SECONDS):
+            return parent_conn.recv()
+
+        # Report a transient timeout
+        return err(
+            "timeout",
+            f"Tool execution exceeded {TOOL_TIMEOUT_SECONDS} seconds.",
+            retryable=True
+        )
+
+    except Exception as exc:
+        # Report process or communication failures
+        return err(
+            "tool_failed",
+            f"Tool execution failed: {exc}",
+            retryable=False
+        )
+
+    finally:
+        # Ensure the worker cannot continue executing
+        if process.pid is not None:
+            if process.is_alive():
+                process.terminate()
+
+            process.join()
+            process.close()
+
+        # Release communication resources
+        parent_conn.close()
+        child_conn.close()
+
+
+def _check_write_state(
+    args: dict,
+    state: RunState,
+    base_dir
+) -> dict | None:
+
+    """Check whether a category update is already reflected in saved memory."""
+
+    try:
+        # Reload the current user's persistent memory
+        memory = load_memory(
+            state.user_id,
+            base_dir
+        )
+
+        action = args["action"]
+        message_ids = args["message_ids"]
+        name = args.get("name")
+        target_id = args.get("target_id")
+
+        # Check whether the requested main category already exists
+        if action == "open_main":
+
+            category = next(
+                (
+                    item
+                    for item in memory.categories
+                    if item.parent_id is None
+                    and item.name.strip().casefold()
+                    == name.strip().casefold()
+                ),
+                None
+            )
+
+            # Verify that all requested emails belong to the category
+            if category is not None and all(
+                mid in memory.assignments
+                and memory.assignments[mid].category_id == category.id
+                for mid in message_ids
+            ):
+                return ok({
+                    "result": "done",
+                    "proposal_id": None,
+                    "reason": None
+                })
+
+            return None
+
+        # Check whether the subcategory proposal was already saved
+        elif action == "propose_sub":
+
+            for proposal in memory.proposals:
+                if (
+                    proposal.status == "pending"
+                    and proposal.action == "propose_sub"
+                    and proposal.target_id == target_id
+                    and (proposal.name or "").strip().casefold()
+                    == (name or "").strip().casefold()
+                ):
+                    return ok({
+                        "result": "pending",
+                        "proposal_id": proposal.id,
+                        "reason": "A matching proposal is already pending."
+                    })
+
+            return None
+
+        # Check whether the requested assignment already exists
+        elif action == "assign":
+
+            if all(
+                mid in memory.assignments
+                and memory.assignments[mid].category_id == target_id
+                for mid in message_ids
+            ):
+                return ok({
+                    "result": "done",
+                    "proposal_id": None,
+                    "reason": None
+                })
+
+            # Check whether a manual assignment proposal was saved
+            for proposal in memory.proposals:
+                if (
+                    proposal.status == "pending"
+                    and proposal.action == "change_manual"
+                    and proposal.target_id == target_id
+                    and set(proposal.message_ids) == set(message_ids)
+                ):
+                    return ok({
+                        "result": "pending",
+                        "proposal_id": proposal.id,
+                        "reason": "A matching proposal is already pending."
+                    })
+
+            return None
+
+        # Fail closed for unsupported actions
+        return err(
+            "state_check_failed",
+            "Unsupported write action.",
+            retryable=False
+        )
+
+    except (OSError, ValueError) as exc:
+        # Do not retry a write when saved memory cannot be verified
+        return err(
+            "state_check_failed",
+            f"Unable to verify saved mailbox memory: {exc}",
+            retryable=False
+        )
+
+
+def _record_attempt(
+    attempts: list[dict],
+    attempt_number: int,
+    result: dict
+) -> None:
+
+    """Record the outcome of one tool execution attempt."""
+
+    if result["status"] == "ok":
+        attempts.append({
+            "attempt": attempt_number,
+            "status": "ok"
+        })
+
+    else:
+        error = result["error"]
+
+        attempts.append({
+            "attempt": attempt_number,
+            "status": "error",
+            "code": error["type"],
+            "transient": error.get("retryable", False)
+        })
+
+
+def _with_attempts(
+    result: dict,
+    attempts: list[dict]
+) -> dict:
+
+    """Attach the execution history to a structured tool result."""
+
+    return {
+        **result,
+        "attempts": attempts.copy()
+    }
+
+
+def _get_memory_snapshot(
+    state: RunState,
+    base_dir
+) -> dict:
+
+    """Capture the current persistent mailbox state."""
+
+    memory = load_memory(
+        state.user_id,
+        base_dir
+    )
+
+    return memory.model_dump(mode="json")
+
+
+# Central tool dispatcher
+def run_tool(
+    name: str,
+    raw_args: dict,
+    state: RunState,
+    base_dir=None
+) -> dict:
+
+    """Validate and execute a tool with bounded retries."""
+
+    attempts = []
+
+    # Reject unknown tools
+    if name not in TOOL_INPUT_MODELS:
+        return _with_attempts(
+            err(
+                "unknown_tool",
+                "The requested tool does not exist."
+            ),
+            attempts
+        )
+
+    # Check that arguments are a dictionary
+    if not isinstance(raw_args, dict):
+        return _with_attempts(
+            err(
+                "invalid_input",
+                "Tool arguments must be a dictionary."
+            ),
+            attempts
+        )
+
+    # User identity must come from the session
+    if "user_id" in raw_args:
+        return _with_attempts(
+            err(
+                "invalid_input",
+                "user_id must come from the session."
+            ),
+            attempts
+        )
+
+    # Use the default runtime directory
+    if base_dir is None:
+        base_dir = RUNTIME_DIR
+
+    # Validate tool arguments before execution
+    try:
+        input_model = TOOL_INPUT_MODELS[name]
+        validated_args = input_model.model_validate(raw_args)
+        args = validated_args.model_dump()
+
+    except ValidationError as exc:
+        errors = []
+
+        for error in exc.errors():
+            field = ".".join(str(part) for part in error["loc"])
+            field = field or "input"
+            errors.append(f"{field}: {error['msg']}")
+
+        return _with_attempts(
+            err(
+                "invalid_input",
+                "; ".join(errors)
+            ),
+            attempts
+        )
+
+    # Identify tools that modify persistent memory
+    is_write_tool = name == "update_categories"
+
+    # Capture memory before attempting a write
+    before_snapshot = None
+
+    if is_write_tool:
+        try:
+            before_snapshot = _get_memory_snapshot(
+                state,
+                base_dir
+            )
+
+        except (OSError, ValueError) as exc:
+            return _with_attempts(
+                err(
+                    "state_check_failed",
+                    f"Unable to verify initial mailbox memory: {exc}"
+                ),
+                attempts
+            )
+
+    # Execute the initial attempt and at most one retry
+    max_attempts = MAX_RETRIES + 1
+
+    for attempt_number in range(1, max_attempts + 1):
+
+        result = _execute_with_timeout(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+        # Record the execution outcome
+        _record_attempt(
+            attempts,
+            attempt_number,
+            result
+        )
+
+        # Return immediately on success
+        if result["status"] == "ok":
+            return _with_attempts(result, attempts)
+
+        # Determine whether the failure is transient
+        error = result["error"]
+
+        is_transient = (
+            error.get("retryable", False)
+            and error["type"] not in {
+                "invalid_input",
+                "permission_denied",
+                "unknown_tool"
+            }
+        )
+
+        # Do not retry permanent failures
+        if not is_transient:
+            return _with_attempts(result, attempts)
+
+        # Verify persistent memory after a transient write failure
+        if is_write_tool:
+
+            recovered_result = _check_write_state(
+                args,
+                state,
+                base_dir
+            )
+
+            # Stop if saved memory cannot be verified
+            if (
+                recovered_result is not None
+                and recovered_result["status"] == "error"
+            ):
+                attempts.append({
+                    "state_check": "get_categories",
+                    "applied": None
+                })
+
+                return _with_attempts(
+                    recovered_result,
+                    attempts
+                )
+
+            # Recover an already applied update or saved proposal
+            if recovered_result is not None:
+                attempts.append({
+                    "state_check": "get_categories",
+                    "applied": True
+                })
+
+                return _with_attempts(
+                    recovered_result,
+                    attempts
+                )
+
+            # Verify that memory has not changed
+            try:
+                after_snapshot = _get_memory_snapshot(
+                    state,
+                    base_dir
+                )
+
+            except (OSError, ValueError) as exc:
+                attempts.append({
+                    "state_check": "get_categories",
+                    "applied": None
+                })
+
+                return _with_attempts(
+                    err(
+                        "state_check_failed",
+                        f"Unable to verify saved mailbox memory: {exc}"
+                    ),
+                    attempts
+                )
+
+            # Do not retry an uncertain or partially applied write
+            if after_snapshot != before_snapshot:
+                attempts.append({
+                    "state_check": "get_categories",
+                    "applied": None
+                })
+
+                return _with_attempts(
+                    err(
+                        "state_check_failed",
+                        "Mailbox memory changed, but the requested "
+                        "update could not be verified."
+                    ),
+                    attempts
+                )
+
+            # Confirm that the write was not applied
+            attempts.append({
+                "state_check": "get_categories",
+                "applied": False
+            })
+
+        # Stop after exhausting the allowed attempts
+        if attempt_number == max_attempts:
+
+            if is_write_tool:
+                message = (
+                    "Tool failed after the allowed attempts; "
+                    "no change made."
+                )
+            else:
+                message = (
+                    "Tool failed after the allowed attempts."
+                )
+
+            return _with_attempts(
+                err(
+                    "tool_failed",
+                    message,
+                    retryable=True
+                ),
+                attempts
+            )

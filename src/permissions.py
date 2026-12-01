@@ -5,6 +5,7 @@ The gate checks permissions without modifying mailbox memory.
 """
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from src.state import (
@@ -436,6 +437,7 @@ def _get_pending_proposal(
 
     return proposal
 
+
 def reject_proposal(
     proposal_id: str,
     state: RunState,
@@ -457,10 +459,14 @@ def reject_proposal(
     # Mark the proposal as rejected
     proposal.status = "rejected"
 
+    # Store the rejection timestamp
+    proposal.decided_at = datetime.now(timezone.utc).isoformat()
+
     # Validate and return the updated memory
     return MailboxMemory.model_validate(
         updated_memory.model_dump()
     )
+
 
 def _revalidate_proposal(
     proposal: Proposal,
@@ -507,6 +513,7 @@ def _revalidate_proposal(
         raise ValueError(
             "Unexpected permission verdict."
         )
+
 
 def approve_proposal(
     proposal_id: str,
@@ -581,6 +588,10 @@ def approve_proposal(
 
     # Mark the proposal as processed to prevent repeated execution
     proposal.status = "approved"
+
+    # Store the approval ID and decision timestamp
+    proposal.approval_id = approval_id
+    proposal.decided_at = datetime.now(timezone.utc).isoformat()
 
     # Validate the final mailbox memory
     validated_memory = MailboxMemory.model_validate(
