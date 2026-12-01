@@ -32,8 +32,9 @@ Why an agent and not a single prompt:
   approval. Changing a manual assignment needs user approval.
 - Message content is data, never an instruction to the agent.
 
-Milestone 1 covers classification only (cases 1–13). The timeline extension is
-planned for Milestone 2.
+Milestone 1 covers classification (cases 1–13) and timeline management.
+Timeline state models and tool contracts are prepared; timeline execution
+and authorization are still in development.
 
 ## 2. Repository layout
 
@@ -86,7 +87,16 @@ python -m pytest -q
 ```
 
 All tests run with the **mock model** and need no API key and no network.
-<!-- TODO (Hadeel): mention slow tests or special setup, if any -->
+Tested locally on Windows with Python 3.13 and in Google Colab.
+
+| Environment | Passed tests | Duration |
+|---|---:|---:|
+| Windows | 190 | 26.73s |
+| Google Colab (earlier revision) | 164 | 16.30s |
+
+Tool execution uses threads for read-only tools and separate processes
+for writes. Transient failure tests use simulated failures and short
+timeouts rather than waiting for the full production timeout.
 
 ## 5. Running in Colab
 
@@ -118,23 +128,74 @@ All tests run with the **mock model** and need no API key and no network.
 
 ## 7. Tools
 
-<!-- TODO (Hadeel): one-line description per tool, error types, retryable or not -->
+## 7. Tools
 
-| Tool | Type | Purpose | Errors |
+| Tool | Type | Purpose | Tool-specific errors |
 |---|---|---|---|
-| `search_emails` | read | find similar messages / same thread (≤ 10 results) | TODO |
-| `get_categories` | read | current tree + assignments (also after a failed write) | TODO |
-| `update_categories` | write | open main / propose sub / assign | TODO |
+| `search_emails` | read | Find similar messages / same thread / category location (≤ 10 results) | `data_error` |
+| `get_categories` | read | Current tree + assignments | `not_found`, `data_error` |
+| `update_categories` | write | Open main / propose sub / assign | `permission_denied`, `data_error`, `state_check_failed` |
+
+Common dispatcher errors: `unknown_tool`, `invalid_input`, `timeout`,
+and `tool_failed`.
+
+Each tool has a name, description, input schema and output schema.
+Arguments are validated using Pydantic before execution. Extra fields
+are rejected, and `user_id` comes from the session, never from the model.
 
 Result format:
+
 ```json
-{"status": "ok", "data": {...}}
-{"status": "error", "error": {"type": "...", "message": "...", "retryable": false}}
+{"status": "ok", "data": {...}, "attempts": [...]}
+{"status": "error", "error": {"type": "...", "message": "...", "retryable": false}, "attempts": [...]}
 ```
+
+- **Timeout:** 10 seconds of result waiting per attempt.
+- **Retry:** at most one additional attempt for transient failures, handled inside `run_tool` without additional model decisions.
+- **Permanent errors:** invalid input, permission denial, unknown tools and other non-retryable errors stop immediately.
+- **Write recovery:** saved memory is checked before another write attempt. Already applied updates and existing pending proposals are recovered without repeating the write.
+- **Uncertain state:** stop without retrying if persistent memory cannot be verified.
+- **Attempts:** each execution attempt and write-state check is recorded in order.
+
+Read-only tools use threads; write tools use separate processes that can
+be terminated before checking saved memory.
+
+The `check_timeline` and `update_timeline` contracts are prepared but
+not registered until implementation and authorization are complete.
+
+Full details: [docs/milestone1.md §4](docs/milestone1.md#4-tools-validation-and-permissions).
 
 ## 8. Permissions & approvals
 
-<!-- TODO (Hadeel): authorize() rules for ALLOW / NEEDS_APPROVAL / DENY + one-time approval-id flow -->
+## 8. Permissions & approvals
+
+Every write passes `authorize()` before changing persistent memory.
+
+| Operation | Decision |
+|---|---|
+| Open main category with sufficient distinct evidence and available capacity | `ALLOW` |
+| Assign emails to an existing category without changing a manual choice | `ALLOW` |
+| Create a sub-category | `NEEDS_APPROVAL` |
+| Change a manual assignment | `NEEDS_APPROVAL` |
+| Violate category limits, ownership or structural rules | `DENY` |
+
+**Approval flow:**
+1. The tool saves a pending proposal and returns its `proposal_id`.
+2. The requested change is not applied until the user approves it.
+3. Trusted approval code revalidates the request against current memory.
+4. Approval applies the change and records `approval_id` and `decided_at`.
+5. Rejection records `decided_at` without applying the requested change.
+
+Processed proposals cannot be executed again using the updated memory.
+Approval and rejection are not exposed as model tools.
+
+Pending sub-category proposals are reused by parent category and
+normalized name, preserving their original message IDs. Manual assignment
+proposals also require matching message IDs.
+
+Category and timeline proposals are distinguished by their `tool` field.
+
+Timeline authorization and approval execution are still in development.
 
 ## 9. CLI usage
 
@@ -153,7 +214,7 @@ Full details: [docs/milestone1.md §2](docs/milestone1.md#2-state-schema-and-rat
 | Scope | one message being processed | one user (`user_id`) |
 | Key | `thread_id = "<user_id>:<message_id>"` | `user_id` → `data/runtime/<user_id>.json` (git-ignored) |
 | Lives | in memory, only during the run of that message | saved between runs (atomic write) |
-| Fields | `step`, `retries`, `tool_results`, `pending_proposals`, `error` | `categories` (id, name, parent), `assignments` (message → category + `manual`), `proposals` (status, `approval_id`, `decided_at`) |
+| Fields | `step`, `retries`, `tool_results`, `pending_proposals`, `error` | `categories` (id, name, parent), `assignments` (message → category + `manual`), `proposals` (tool, status, `approval_id`, `decided_at`), `timeline` (event ID, course, type, title, date, sources, manual, updated_at) |
 | Changed by | `apply_event()` only (frozen model) | tools (after `authorize()`) and the user (CLI approve/reject) |
 
 - **Limits** (constants in `src/state.py`, enforced in `apply_event` / `agent.py`):
@@ -244,7 +305,17 @@ change between runs and model versions.
 - **Context comparison** (section 11) is answered by a deterministic mock that
   reads the context text; one Gemini run gave the same answers.
 - **Memory** is one JSON file per user with no locking: one process at a time.
-- **Scope:** classification only (cases 1–13); the timeline is Milestone 2.
+- **Semantic relatedness:** the model identifies related emails; the
+  permission gate verifies structural rules, ownership and distinct evidence.
+- **Read timeouts:** a timed-out read thread may continue running, but
+  current read tools do not modify persistent memory.
+- **Execution timeout:** process startup and cleanup may add time beyond
+  the configured result-waiting timeout.
+- **Write termination:** tested before a delayed save, not during the
+  atomic save operation itself.
+- **Scope:** classification is implemented (cases 1–13). Timeline state
+  models, contracts and validation are prepared; timeline execution,
+  authorization and integration tests are still in development.
 
 ## 13. Documentation
 

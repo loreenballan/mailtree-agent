@@ -34,6 +34,10 @@
 | 16 | Human approval and proposal management | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/permissions.py`, `src/tools.py`, `tests/test_permissions.py`, `tests/test_tools.py` |
 | 17 | Agent integration and regression testing | Hadeel | 30.11.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py` |
 | 18 | Classification rules, approvals flow, traces and Gemini adapter | Loreen | 29–30.11.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/model.py`, `src/agent.py`, `src/state.py`, `src/fake_tools.py`, `src/make_traces.py`, `src/gemini_model.py`, tests, `docs/traces/`, `docs/milestone1.md`, `README.md` |
+| 19 | Pending proposal deduplication and approval metadata | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `src/permissions.py`, `tests/test_tools.py`, `tests/test_permissions.py` |
+| 20 | Timeout, retry and persistent state verification (D7) | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
+| 21 | Tool performance optimization and Colab verification | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
+| 22 | Timeline tool contracts and proposal type separation | Hadeel | 01.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `tests/test_tools.py` |
  
 ---
  
@@ -312,4 +316,97 @@
 - **Key prompts:** Add MockModel rules (assign / open_main / propose_sub / ads / clarify / skip duplicates by body fingerprint); record `pending` + `proposal_id` from update_categories in RunState; test with a fake write tool until the real one is merged; trace one normal run; Gemini adapter that uses `build_context(..., "notes")`.
 - **Integrated parts:** MockModel + `mock_topic` keyword table (marked mock) in `src/model.py`; approvals handling in `src/agent.py`; `history_before` and Proposal `approval_id` / `decided_at` in `src/state.py`; `src/fake_tools.py` (mock write tool, tests only); `src/make_traces.py` and `docs/traces/normal_run.*`; `src/gemini_model.py` (standard library HTTP); tests `test_classification.py`, `test_traces.py`, `test_gemini.py`; milestone1.md sections 1–3; README sections 2 and 6.
 - **Fixes & checks:** The first rules never opened "מזכירות" (no shared subject word), so the mock now searches once per topic keyword. `search_emails` also returns emails that have not arrived yet, so the mock counts only emails in its notes context. Broke the code on purpose to check that the tests fail. After Hadeel's PR #9 was merged, re-ran all tests on main (111 passed) and made the trace again with the real tools (142 decisions, 23 done, 9 pending, 0 errors). Gemini is tested only with a fake transport; no real API call yet.
- 
+## 19. Pending proposal deduplication and approval metadata – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 01.12.2026
+- **Purpose:** Address lecturer feedback regarding duplicate pending proposals and persistent approval metadata.
+- **Context provided to the assistant:** Lecturer feedback, updated Milestone 1 work plan, final team decisions D1–D7, partner progress updates and existing GitHub source code.
+- **Key prompts:**
+  - Reuse pending subcategory proposals based on parent category and normalized name, even when additional related emails arrive.
+  - Preserve the original proposal scope and distinguish manual assignment proposals with different message IDs.
+  - Persist approval_id and decided_at when the user makes a proposal decision.
+  - Add tests for deduplication, approval metadata and persistence across memory reloads.
+- **Integrated parts:** src/tools.py, src/permissions.py, tests/test_tools.py and tests/test_permissions.py.
+- **Fixes & checks:**
+  - Prevented repeated pending subcategory proposals without expanding their original approval scope.
+  - Stored approval_id for approved proposals and UTC decided_at for approved and rejected proposals.
+  - Verified that processed proposals cannot be approved again after reloading memory.
+  - Full local test suite: **113 passed in 2.29s**.
+  - Merged as part of pull request #14.
+
+## 20. Timeout, retry and persistent state verification (D7) – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 01.12.2026
+- **Purpose:** Implement the agreed D7 failure-handling policy inside run_tool.
+- **Key prompts:**
+  - Apply a 10-second timeout per tool attempt and allow at most one retry for transient failures.
+  - Keep retries internal to run_tool without consuming additional model decisions.
+  - Verify persistent mailbox memory before retrying a failed write.
+  - Recover an already completed write or saved pending proposal instead of executing it again.
+  - Report no change made only after verifying that persistent memory remains unchanged.
+  - Record attempts in order and update the tool output schemas.
+  - Test transient failures without waiting for real 10-second timeouts.
+- **Integrated parts:** src/tools.py and tests/test_tools.py.
+- **Fixes & checks:**
+  - Implemented process-based execution with termination and joining before write recovery.
+  - Added memory snapshot comparison and fail-closed handling of uncertain state.
+  - Preserved the existing structured error interface.
+  - Added 19 automated tests covering timeout, retry limits, state verification, pending proposal recovery and execution history.
+  - Tool tests: **30 passed in 7.92s**.
+  - Full local test suite: **132 passed in 135.74s**.
+  - Merged through pull request #14.
+- **Identified limitation:** Starting a separate process for every tool call significantly increased execution time. This was addressed in the following development task.
+
+## 21. Tool performance optimization and Colab verification – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 01.12.2026
+- **Purpose:** Reduce tool execution overhead while preserving write safety and timeout behavior.
+- **Context provided to the assistant:** Partner feedback, actual profiling results and the existing D7 implementation.
+- **Key prompts:**
+  - Profile the complete test suite before changing the execution mechanism.
+  - Separate read-only tools from persistent write tools.
+  - Use threads for read-only operations while retaining process isolation for writes.
+  - Preserve timeout, retry, state verification and attempts tracking.
+  - Test execution routing and process termination before a delayed write.
+  - Verify compatibility with Google Colab.
+- **Integrated parts:** src/tools.py and tests/test_tools.py.
+- **Fixes & checks:**
+  - Used ThreadPoolExecutor for search_emails and get_categories.
+  - Retained multiprocessing with terminate and join for update_categories.
+  - Windows before optimization: **162 passed in 140.87s**.
+  - Windows after optimization: **164 passed in 22.24s**.
+  - Reduced full test execution time by approximately 84.2%.
+  - Google Colab: **164 passed in 16.30s**, using Python 3.13.18 and commit 38d20b4.
+  - Added a dedicated test confirming that a terminated worker cannot perform a delayed persistent write.
+  - Final Windows test suite: **165 passed in 25.65s**.
+  - Merged through pull request #19.
+- **Known limitations:**
+  - A timed-out read thread may continue running, but the current read tools do not modify persistent mailbox memory.
+  - The termination test verifies stopping a separate process before saving, rather than interruption during the atomic save operation itself.
+  - The additional termination test was verified on Windows; the earlier 164-test suite was verified on Colab.
+
+## 22. Timeline tool contracts and proposal type separation – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 01.12.2026
+- **Purpose:** Prepare the interfaces for the timeline tools according to D1–D3 and prevent category tools from matching timeline proposals.
+- **Context provided to the assistant:** Final team decisions, partner's D1 implementation and review questions, and the current shared repository.
+- **Key prompts:**
+  - Define check_timeline and update_timeline contracts without exposing unimplemented tools to the model.
+  - Create strict Pydantic input validation models.
+  - Validate event types, calendar dates, required fields, source IDs and action-specific event ID requirements.
+  - Filter category proposal matching and recovery by the proposal's tool field.
+  - Test valid and invalid inputs, contract structure, tool registration restrictions and proposal type separation.
+- **Integrated parts:** src/tools.py and tests/test_tools.py.
+- **Fixes & checks:**
+  - Added CheckTimelineInput and UpdateTimelineInput.
+  - Defined CHECK_TIMELINE_CONTRACT and UPDATE_TIMELINE_CONTRACT.
+  - Kept both timeline tools outside TOOL_CONTRACTS and TOOL_INPUT_MODELS.
+  - Added explicit category proposal filtering in update_categories and _check_write_state.
+  - Added 25 automated tests covering input validation, contracts, registration restrictions and proposal type separation.
+  - Tool tests: **58 passed in 7.36s**.
+  - Full local test suite: **190 passed in 26.73s**.
+- **Still to do:** Implement the timeline tools, timeline permissions, approval execution and timeline-specific integration tests before registering the tools.

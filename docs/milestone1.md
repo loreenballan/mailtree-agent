@@ -2,9 +2,7 @@
 
 **Hadeel Zoabi · Loreen Ballan** · Submitted commit: `<TODO 02.12: full commit ID>`
 
-Milestone 1 = classification only (proposal v4, checkpoint A): tools
-`search_emails`, `get_categories`, `update_categories`, the permission gate,
-State & memory, and cases 1–13.
+Milestone 1 = classification (proposal v4, cases 1–13) and timeline management: tools `search_emails`, `get_categories`, `update_categories`, `check_timeline`, `update_timeline`, the permission gate, State & memory, human approval, and timeout & retry handling.
 
 ## 1. Execution decision and result
 
@@ -92,8 +90,119 @@ continued.
 
 ## 4. Tools, validation and permissions
 
-<!-- TODO (Hadeel): contracts, validation, transient vs permanent errors,
-timeout + one retry inside run_tool, authorize() rules. -->
+## 4. Tools, validation and permissions
+
+### 4.1 Tool contracts
+
+Each tool has a name, description, input schema and structured output schema. Only implemented tools are registered in `TOOL_CONTRACTS`.
+
+| Tool | Type | Purpose |
+|---|---|---|
+| `search_emails` | Read | Search the current user's emails by subject, thread ID or category location. Returns up to 10 matching messages. |
+| `get_categories` | Read | Retrieve the current category tree and email assignments, including manual assignment flags. |
+| `update_categories` | Write | Create main categories, propose subcategories and assign emails to existing categories. |
+
+The contracts for `check_timeline` and `update_timeline` have also been prepared, including strict input validation models. They are not registered or available to the model until their implementations and permission checks are complete.
+
+### 4.2 Input validation
+
+Each registered tool has a dedicated Pydantic input model. Arguments are validated before execution, including required fields, supported actions, field types and action-specific constraints.
+
+Extra fields are rejected. The model cannot supply `user_id`; it is obtained exclusively from the trusted session state.
+
+All results returned by `run_tool` follow a structured success or error format and include an ordered `attempts` list.
+
+### 4.3 Permission gate
+
+Every category write must pass `authorize(action, state, memory)` before modifying persistent memory.
+
+| Verdict | Meaning |
+|---|---|
+| `ALLOW` | The operation satisfies the permission rules and may be executed. |
+| `NEEDS_APPROVAL` | The operation requires an explicit user decision. A pending proposal is saved instead of executing the requested change. |
+| `DENY` | The operation is forbidden and must not modify memory. |
+
+The permission gate enforces mailbox ownership, valid category targets, distinct email evidence, category limits and protection of manual assignments.
+
+Main category creation requires at least three distinct related emails and an available main category slot. Subcategory creation requires human approval. Changing a manual assignment also requires human approval.
+
+The model cannot approve its own proposals. Trusted approval and rejection functions record the user's decision. Approved proposals receive an `approval_id`, while both approved and rejected proposals receive a UTC `decided_at` timestamp.
+
+Pending subcategory proposals are deduplicated by parent category and normalized name, preserving the original proposal scope. Manual assignment proposals additionally require matching message IDs.
+
+Category proposal matching and recovery explicitly check `tool == "update_categories"` to prevent mixing category proposals with timeline proposals.
+
+### 4.4 Timeout and retry policy
+
+Each tool attempt has a configured 10-second result timeout. At most one additional attempt is allowed following a transient failure.
+
+Retries are handled exclusively inside `run_tool` and do not consume additional model decisions.
+
+| Failure | Retry policy |
+|---|---|
+| `timeout` | Retryable, subject to state verification for writes. |
+| `invalid_input` | Not retryable. |
+| `permission_denied` | Not retryable. |
+| `unknown_tool` | Not retryable. |
+| `not_found` | Not retryable. |
+| `data_error` | Not retryable in the current implementation. |
+| `state_check_failed` | Stop without another write attempt. |
+
+Read-only tools execute using `ThreadPoolExecutor` to reduce execution overhead. Write tools execute in separate processes using `multiprocessing`, allowing the worker to be terminated and joined before persistent state is checked.
+
+### 4.5 Persistent state verification
+
+Before retrying a failed write, the tool dispatcher reloads the user's saved memory and checks whether the requested operation has already been applied.
+
+- If the requested update is already saved, return `done` without another write.
+- If a matching pending proposal is saved, return `pending` with its existing proposal ID.
+- If the requested result is absent and the memory snapshot is unchanged, allow the remaining retry.
+- If the memory cannot be verified or has changed unexpectedly, stop without retrying.
+
+The message `no change made` is returned after exhausted transient write attempts only when persistent memory has been checked and found unchanged.
+
+### 4.6 Attempts tracking
+
+Every result from `run_tool` contains an ordered `attempts` list. For example, a transient write failure followed by successful recovery through a second execution:
+
+```json
+[
+    {
+        "attempt": 1,
+        "status": "error",
+        "code": "timeout",
+        "transient": true
+    },
+    {
+        "state_check": "get_categories",
+        "applied": false
+    },
+    {
+        "attempt": 2,
+        "status": "ok"
+    }
+]
+```
+
+Invalid requests rejected before tool execution have an empty attempts list.
+
+### 4.7 Testing and performance
+
+Transient failures are simulated in automated tests using short timeouts and injected failures rather than waiting for the full production timeout.
+
+Tests cover retry limits, permanent failures, persistent write recovery, pending proposal recovery, unchanged memory verification, execution routing and proposal type separation.
+
+| Verification stage | Passed tests | Duration |
+|---|---:|---:|
+| Windows before execution optimization | 162 | 140.87s |
+| Windows after execution optimization | 164 | 22.24s |
+| Google Colab after execution optimization | 164 | 16.30s |
+| Windows after slow-write termination test | 165 | 25.65s |
+| Windows after timeline contract preparation | 190 | 26.73s |
+
+The initial execution optimization reduced Windows test execution time by approximately 84.2%.
+
+Timeline tests currently cover contracts, input validation, registration restrictions and proposal type separation, not complete timeline execution.
 
 ## 5. Known limitations
 
@@ -101,12 +210,16 @@ timeout + one retry inside run_tool, authorize() rules. -->
   stand-in for the real model). Gemini is used only when a key is set.
 - `search_emails` searches the whole mock dataset, including emails that have
   not arrived yet in a run; the model counts only emails in its notes.
-- A pending sub-category proposal is reused only for the same set of messages;
-  a later message of the same course creates another pending proposal
-  (9 instead of 4 in the normal run). <!-- TODO: fix (dedupe by target + name) -->
 - A rejected proposal may return with 3 distinct emails not used in it; the
   mock emails have fixed dates, so "arrived after the rejection" is not checked.
 <!-- TODO (Hadeel): tool limitations; TODO 02.12: final check of this list. -->
+
+- Semantic relatedness between emails remains the model's responsibility; the permission gate verifies structural rules, ownership and distinct evidence.
+- A timed-out read thread may continue running after the caller receives a timeout. Current read tools do not modify persistent memory.
+- The configured timeout limits result waiting; process startup and cleanup may add execution time.
+- Persistent memory uses atomic JSON writes but does not provide locking for concurrent independent writers.
+- The slow-write termination test verifies termination before a delayed save, not interruption during the atomic save itself.
+- The timeline data models and tool contracts are prepared, but timeline execution and permission checks are not yet implemented.
 
 ## 6. Contribution
 
