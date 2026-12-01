@@ -14,8 +14,8 @@ write was NOT done. The agent records the proposal in RunState
 (pending_proposals) and the trace, and the model goes on (usually to final).
 Only the user approves (CLI); there is no tool for the model to approve.
 
-Retries after a transient tool failure are done inside run_tool (tools.py,
-Hadeel), so the agent does not retry a second time (D7):
+Retries after a transient tool failure are done inside run_tool (tools.py),
+so the agent does not retry a second time:
 - run_tool returns an "attempts" list with every result; the agent copies it
   to the trace step as is. Attempts are not model decisions, so they do not
   count in the step budget.
@@ -46,7 +46,7 @@ FINAL = "final"
 CLARIFY = "clarify"
 STOPPED = "stopped"  # state.error says why (budget_exhausted, model_error, ...)
 
-TOOL_FAILED = "tool_failed"  # run_tool error after the retry (D7)
+TOOL_FAILED = "tool_failed"  # run_tool error after the retry
 
 
 class MessageResult(BaseModel):
@@ -154,7 +154,7 @@ def run_message(
                              result=result, latency_ms=latency_ms))
 
         if _error_type(result) == TOOL_FAILED:
-            # D7: the retry inside run_tool failed too -> stop this message.
+            # the retry inside run_tool failed too -> stop this message.
             state = apply_event(state, "error", {
                 "type": TOOL_FAILED,
                 "message": f"{decision.name}: {result['error']['message']}"})
@@ -187,7 +187,7 @@ def _check_write_result(result: dict[str, Any], args: dict[str, Any]) -> dict[st
 
 
 def _keep_attempts(new: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
-    """A replaced result keeps the attempts of the real tool call (D7)."""
+    """A replaced result keeps the attempts of the real tool call."""
     return {**new, "attempts": old["attempts"]} if "attempts" in old else new
 
 
@@ -227,7 +227,7 @@ def _record(state: RunState, decision: str, **fields: Any) -> dict[str, Any]:
     if result is not None:
         record["status"] = result["status"]
         if "attempts" in result:
-            # D7: copied as is from run_tool (attempt, status, code, transient,
+            # copied as is from run_tool (attempt, status, code, transient,
             # state_check / applied). Not counted in the step budget.
             record["attempts"] = list(result["attempts"])
         if result["status"] == "error":

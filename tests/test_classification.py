@@ -2,8 +2,8 @@
 
 Runs the real dataset (data/emails.json) through the agent with:
 - the REAL read tools (search_emails, get_categories), and
-- a MOCK write tool (src/fake_tools.py) because Hadeel's update_categories /
-  authorize() are not on main yet. Memory lives in pytest's tmp_path.
+- a MOCK write tool (src/fake_tools.py), a fast deterministic test double
+  of update_categories / authorize(). Memory lives in pytest's tmp_path.
 Case numbers refer to the proposal (section 10).
 """
 

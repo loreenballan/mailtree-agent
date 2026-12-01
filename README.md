@@ -48,7 +48,7 @@ mailtree-agent/
 │   ├── agent.py         # agent loop, approvals (pending), stop conditions, traces
 │   ├── compare_context.py  # full vs reduced context comparison (section 11)
 │   ├── make_traces.py   # writes docs/traces/ (python -m src.make_traces)
-│   ├── fake_tools.py    # MOCK write tool for tests until update_categories is merged
+│   ├── fake_tools.py    # MOCK write tool (fast test double; demo + traces use run_tool)
 │   └── cli.py           # terminal interface (tree, pending proposals, approve/reject)
 ├── tests/               # pytest tests per module
 ├── data/
