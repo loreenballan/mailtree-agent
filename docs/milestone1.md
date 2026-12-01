@@ -30,13 +30,19 @@ model error. Retries happen only inside `run_tool`; the agent never retries.
 **Result (normal run, `docs/traces/normal_run.jsonl`).** All 36 emails of
 `user_a` in arrival order, MockModel, real tools, empty memory at the start
 (`python -m src.make_traces`): 142 decisions (run budget 5 × 36 + 10 = 190), 0 stopped,
-23 writes done, 9 pending, 0 errors. 3 main categories opened at the 3rd
+23 writes done, 9 pending results (4 proposals), 0 errors. 3 main categories opened at the 3rd
 distinct message (מלגות, מזכירות, קורסים), 5 ads, 1 clarification (e033),
 1 duplicate not counted (e023), sub-category proposals for the 4 courses
 waiting for the user, 0 sub-categories created without approval. Example (e003):
 `get_categories` → `search_emails("מבני נתונים")` finds e001, e002 →
 `open_main("קורסים")` done → `get_categories` → `propose_sub` → pending
 (proposal id from the tool) → final.
+
+**Transient failure (`docs/traces/transient_failure.jsonl`).** First 8 emails,
+real `run_tool`, injected timeouts: a read times out once → retry ok; a write
+times out once → state check (`applied: False`) → retry ok; a write times out
+twice → `tool_failed`, e026 stops with "no change made" and stays unclassified;
+the next emails are processed as usual.
 
 ## 2. State schema and rationale
 
@@ -47,9 +53,10 @@ waiting for the user, 0 sub-categories created without approval. Example (e003):
 
 **Why this way.**
 - `RunState` is frozen; the only way to change it is `apply_event`
-  (decision / tool_result / retry / proposal / error). The limits live in one
-  place and are tested there: the 11th decision → `budget_exhausted`, a 2nd
-  retry → `retry_exhausted`.
+  (decision / tool_result / retry / proposal / error). The 11th decision of a
+  message → `budget_exhausted` (tested there); the run budget is checked in
+  `agent.py`. Tool retries are inside `run_tool` (one retry, a 2nd failure →
+  `tool_failed`), so the agent does not use the `retry` event.
 - Memory is namespaced by `user_id`, and `user_id` comes from the session.
   A file of another user, or an invalid id, is refused before it becomes a path.
   Saving is atomic (temp file + replace).
@@ -87,8 +94,6 @@ distinct messages), but in more steps (4 / 6 / 9 vs 3 / 6 / 3) because it
 repeated identical tool calls. `gemini-3.8-flash` failed at that time (HTTP 503
 and read timeouts); the agent stopped those messages with `model_error` and
 continued.
-
-## 4. Tools, validation and permissions
 
 ## 4. Tools, validation and permissions
 
@@ -210,6 +215,10 @@ Timeline tests currently cover contracts, input validation, registration restric
   stand-in for the real model). Gemini is used only when a key is set.
 - `search_emails` searches the whole mock dataset, including emails that have
   not arrived yet in a run; the model counts only emails in its notes.
+- A later message of a course that already has a pending sub-category
+  proposal gets the same proposal back (no duplicate: 9 pending results, 4
+  proposals in the normal run), but it is not added to that proposal, so on
+  approval only the original messages move to the new sub-category.
 - A rejected proposal may return with 3 distinct emails not used in it; the
   mock emails have fixed dates, so "arrived after the rejection" is not checked.
 <!-- TODO (Hadeel): tool limitations; TODO 02.12: final check of this list. -->
