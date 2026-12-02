@@ -42,6 +42,7 @@
 | 24 | Timeline state models in memory | Loreen | 01.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `tests/test_state.py` |
 | 25 | Tool attempts in the trace, stop on tool failure, comment cleanup | Loreen | 01.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`; cleanup: `src/fake_tools.py`, `src/state.py`, tests, `README.md` |
 | 26 | Run budget 5 × N + 10, transient failure trace, regenerated traces | Loreen | 01–02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `src/agent.py`, `src/make_traces.py`, `tests/test_agent.py`, `tests/test_classification.py`, `tests/test_traces.py`, `docs/traces/`, `README.md`, `docs/milestone1.md` |
+| 27 | Timeline tool results in the agent loop and timeline integration test | Loreen | 02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`, `tests/test_timeline_flow.py` |
  
 ---
  
@@ -482,3 +483,22 @@
   - Removed duplicate section headings in `README.md` and `docs/milestone1.md`.
   - Full test suite: **162 passed** (pull request #18) and **191 passed** (pull request #21) on Windows; Google Colab after a clean runtime: **191 passed**. Before each merge the assistant also ran the tests on a fresh clone of the branch.
 - **Known limitations:** The traces use the MockModel, not a real LLM; the timeouts in the transient trace are injected, not real network or tool failures.
+
+## 27. Timeline tool results in the agent loop and timeline integration test – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 02.12.2026
+- **Purpose:** Let the agent loop handle the results of the two timeline tools (Hadeel, pull request #23) the same way as the category tool, and test the whole timeline flow with the real tools and permission policy.
+- **Context provided to the assistant:** The agreed timeline contracts and policy, `src/agent.py`, `src/model.py`, and the code of pull request #23.
+- **Key prompts:**
+  - Treat `update_timeline` as a write tool: a `pending` result with a `proposal_id` is recorded as a proposal in the run state and the trace; only a date change of an existing event may be pending, so `pending` for a new event is rejected as an invalid tool result.
+  - Add a short `check_timeline` observation to the trace (event ids, parsed date, whether the date appears in the source).
+  - Write an integration test with `ScriptedModel` and the real `run_tool`, using emails e003 (exam on 20.01.2027) and e005 (exam moved to 25.01.2027): new event saved, automatic event updated, manual event pending until the user approves, date not in the source denied with nothing saved.
+- **Integrated parts:** `src/agent.py`; `tests/test_agent.py` (4 new tests with a fake tool runner); `tests/test_timeline_flow.py` (new file, 4 integration tests).
+- **Fixes & checks:**
+  - The agent change was prepared before pull request #23 was merged and applied only after the merge, so it was built on the final tool code.
+  - The first draft of the integration test called `load_emails()` without the user id and failed; fixed to `load_emails("user_a")`.
+  - Checked that all 4 integration tests fail with the previous `src/agent.py`, so they really test the new agent code.
+  - Checked that the pending date change does not modify the event in memory, and that after `approve_proposal` the date changes and the event stays manual.
+  - Full test suite: **281 passed** after merging pull request #23 (Windows and Google Colab on the branch), **289 passed** on Windows after this change. Before each merge the assistant also ran the tests on a fresh clone of the branch. Merged through pull request #24.
+- **Known limitations:** The integration test uses fixed scripted decisions, not a real LLM; the MockModel has no timeline rules, so the generated traces do not include timeline steps.
