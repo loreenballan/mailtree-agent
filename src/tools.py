@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Literal
 import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
+from src.timeline_utils import parse_date, date_in_email
 
 from pydantic import (
     BaseModel,
@@ -31,6 +32,10 @@ from src.state import (
     MailboxMemory,
     load_memory,
     save_memory,
+    timeline_key,
+    TimelineEvent,
+    TimelineChange,
+    new_event_id,
 )
 
 from src.permissions import (
@@ -731,12 +736,13 @@ def build_output_schema(data_schema: dict) -> dict:
     }
 
 
-
-# Register the three tool contracts
+# Register all five tool contracts
 TOOL_CONTRACTS = {
     "search_emails": SEARCH_EMAILS_CONTRACT,
     "get_categories": GET_CATEGORIES_CONTRACT,
-    "update_categories": UPDATE_CATEGORIES_CONTRACT
+    "update_categories": UPDATE_CATEGORIES_CONTRACT,
+    "check_timeline": CHECK_TIMELINE_CONTRACT,
+    "update_timeline": UPDATE_TIMELINE_CONTRACT
 }
 
 
@@ -926,7 +932,108 @@ def get_categories(
         "assignments": assignments
     })
 
+# MOCK: Read timeline events from local mailbox memory
+def check_timeline(
+    course: str,
+    type: Literal["submission", "exam"],
+    title: str | None = None,
+    date_text: str | None = None,
+    source_id: str | None = None,
+    *,
+    state: RunState,
+    base_dir=RUNTIME_DIR
+) -> dict:
 
+    """Read timeline events and verify explicit source dates."""
+
+    # Load the current user's mailbox memory
+    try:
+        memory = load_memory(state.user_id, base_dir)
+
+    except (OSError, ValueError) as exc:
+        return err(
+            "data_error",
+            f"Failed to load mailbox memory: {exc}"
+        )
+
+    # Normalize the requested event identity
+    requested_key = timeline_key(
+        course,
+        type,
+        title or ""
+    )
+
+    # Filter events by course, type and optional title
+    events = []
+
+    for event in memory.timeline:
+
+        if event.key[:2] != requested_key[:2]:
+            continue
+
+        if title is not None:
+            if event.key != requested_key:
+                continue
+
+        events.append(event.model_dump(mode="json"))
+
+    # Default values when date verification is not requested
+    parsed_date = None
+    date_in_source = None
+    source_email = None
+
+    # Validate the requested date
+    if date_text is not None:
+
+        parsed_date = parse_date(date_text)
+
+        if parsed_date is None:
+            return err(
+                "date_not_parsed",
+                "The date could not be parsed into a valid ISO date."
+            )
+
+    # Locate the source in the current user's mailbox
+    if source_id is not None:
+
+        try:
+            emails = load_emails()
+
+        except (OSError, ValueError) as exc:
+            return err(
+                "data_error",
+                f"Failed to load email data: {exc}"
+            )
+
+        source_email = next(
+            (
+                email for email in emails
+                if email["id"] == source_id
+                and email["mailbox"] == state.user_id
+            ),
+            None
+        )
+
+        if source_email is None:
+            return err(
+                "not_found",
+                "The source email does not exist in the current mailbox."
+            )
+
+    # Verify that the parsed date appears in the source
+    if parsed_date is not None and source_email is not None:
+
+        date_in_source = date_in_email(
+            parsed_date,
+            source_email
+        )
+
+    # Return the result without modifying persistent memory
+    return ok({
+        "events": events,
+        "parsed_date": parsed_date,
+        "date_in_source": date_in_source
+    })
 
 # MOCK: Update categories using local mailbox memory
 def update_categories(
@@ -1098,15 +1205,228 @@ def update_categories(
             f"Invalid mailbox data: {exc}"
         )
 
+# MOCK: Update timeline events using local mailbox memory
+def update_timeline(
+    action: str,
+    course: str,
+    type: Literal["submission", "exam"],
+    title: str,
+    date: str,
+    sources: list[str],
+    event_id: str | None = None,
+    *,
+    state: RunState,
+    base_dir=RUNTIME_DIR
+) -> dict:
 
+    """Create or update timeline events after permission checks."""
 
+    try:
 
+        # Load the current user's mailbox memory
+        memory = load_memory(state.user_id, base_dir)
+
+        # Prepare the requested timeline change
+        requested_action = {
+            "action": action,
+            "course": course,
+            "type": type,
+            "title": title,
+            "date": date,
+            "sources": sources,
+            "event_id": event_id
+        }
+
+        # Check permissions before modifying memory
+        verdict, reason = authorize(
+            requested_action,
+            state,
+            memory
+        )
+
+        # Reject forbidden timeline changes
+        if verdict == DENY:
+            return err(
+                "permission_denied",
+                reason
+            )
+
+        # Create a proposal when user approval is required
+        if verdict == NEEDS_APPROVAL:
+
+            # Only existing manual events may require approval
+            if action != "update":
+                return err(
+                    "permission_denied",
+                    "Only timeline updates may require approval."
+                )
+
+            change = TimelineChange(
+                action=action,
+                event_id=event_id,
+                course=course,
+                type=type,
+                title=title,
+                date=date,
+                sources=sources
+            )
+
+            # Avoid creating duplicate pending timeline proposals
+            for existing in memory.proposals:
+
+                if (
+                    existing.tool == "update_timeline"
+                    and existing.status == "pending"
+                    and existing.action == "change_manual"
+                    and existing.target_id == event_id
+                    and existing.timeline is not None
+                    and existing.timeline.date == date
+                    and set(existing.timeline.sources)
+                    == set(sources)
+                ):
+                    return ok({
+                        "result": "pending",
+                        "proposal_id": existing.id
+                    })
+
+            # Store the requested change without changing the event
+            proposal = Proposal(
+                id=f"p_{uuid4().hex}",
+                tool="update_timeline",
+                action="change_manual",
+                message_ids=sources,
+                target_id=event_id,
+                status="pending",
+                timeline=change
+            )
+
+            memory.proposals.append(proposal)
+
+            # Validate memory before saving the proposal
+            memory = MailboxMemory.model_validate(
+                memory.model_dump()
+            )
+
+            save_memory(memory, base_dir)
+
+            return ok({
+                "result": "pending",
+                "proposal_id": proposal.id
+            })
+
+        # Reject any unexpected permission verdict
+        if verdict != ALLOW:
+            return err(
+                "permission_denied",
+                "Unknown permission verdict."
+            )
+
+        # Load email metadata for chronological source ordering
+        emails = load_emails()
+
+        mailbox_emails = {
+            email["id"]: email
+            for email in emails
+            if email["mailbox"] == state.user_id
+        }
+
+        # Record the time of the completed change
+        updated_at = datetime.now(timezone.utc).isoformat()
+
+        # Create a new timeline event
+        if action == "create":
+
+            ordered_sources = sorted(
+                sources,
+                key=lambda source: mailbox_emails[source]["date"]
+            )
+
+            event = TimelineEvent(
+                event_id=new_event_id(),
+                course=course,
+                type=type,
+                title=title,
+                date=date,
+                sources=ordered_sources,
+                manual=False,
+                updated_at=updated_at
+            )
+
+            memory.timeline.append(event)
+
+        # Update an existing timeline event
+        elif action == "update":
+
+            existing_event = next(
+                (
+                    event
+                    for event in memory.timeline
+                    if event.event_id == event_id
+                ),
+                None
+            )
+
+            if existing_event is None:
+                return err(
+                    "not_found",
+                    "The requested timeline event does not exist."
+                )
+
+            # Preserve previous sources and add the new evidence
+            combined_sources = list(
+                dict.fromkeys(
+                    existing_event.sources + sources
+                )
+            )
+
+            ordered_sources = sorted(
+                combined_sources,
+                key=lambda source: mailbox_emails[source]["date"]
+            )
+
+            # Update the date while preserving event identity
+            existing_event.date = date
+            existing_event.sources = ordered_sources
+            existing_event.updated_at = updated_at
+
+        # Fail closed for unexpected actions
+        else:
+            return err(
+                "permission_denied",
+                "The requested timeline action cannot be executed."
+            )
+
+        # Validate the final mailbox memory before saving
+        memory = MailboxMemory.model_validate(
+            memory.model_dump()
+        )
+
+        # Save the completed timeline change
+        save_memory(memory, base_dir)
+
+        return ok({
+            "result": "done"
+        })
+
+    except OSError as exc:
+        return err(
+            "data_error",
+            f"Failed to access mailbox data: {exc}"
+        )
+
+    except (ValueError, KeyError, TypeError) as exc:
+        return err(
+            "data_error",
+            f"Invalid mailbox data: {exc}"
+        )
 
 # Register input validation models for all tools
 TOOL_INPUT_MODELS = {
     "search_emails": SearchEmailsInput,
     "get_categories": GetCategoriesInput,
-    "update_categories": UpdateCategoriesInput
+    "update_categories": UpdateCategoriesInput,
+    "check_timeline": CheckTimelineInput,
+    "update_timeline": UpdateTimelineInput
 }
 
 
@@ -1138,6 +1458,22 @@ def _execute_tool_once(
     # Execute the category update tool
     elif name == "update_categories":
         return update_categories(
+            **args,
+            state=state,
+            base_dir=base_dir
+        )
+
+    # Execute the timeline reading tool
+    elif name == "check_timeline":
+        return check_timeline(
+            **args,
+            state=state,
+            base_dir=base_dir
+        )
+
+    # Execute the timeline update tool
+    elif name == "update_timeline":
+        return update_timeline(
             **args,
             state=state,
             base_dir=base_dir
@@ -1321,7 +1657,8 @@ def _execute_with_timeout(
 
     read_only_tools = {
         "search_emails",
-        "get_categories"
+        "get_categories",
+        "check_timeline"
     }
 
     if name in read_only_tools:
@@ -1456,7 +1793,211 @@ def _check_write_state(
             retryable=False
         )
 
+def _check_timeline_write_state(
+    args: dict,
+    state: RunState,
+    base_dir,
+    before_snapshot: dict
+) -> dict | None:
 
+    """Recover a completed timeline write or pending proposal."""
+
+    try:
+
+        # Reload persistent mailbox memory
+        memory = load_memory(
+            state.user_id,
+            base_dir
+        )
+
+        # Reconstruct the state before the write attempt
+        before_memory = MailboxMemory.model_validate(
+            before_snapshot
+        )
+
+        if before_memory.user_id != state.user_id:
+            return err(
+                "state_check_failed",
+                "Mailbox snapshot ownership mismatch."
+            )
+
+        action = args["action"]
+        requested_date = args["date"]
+        sources = set(args["sources"])
+        event_id = args.get("event_id")
+
+        requested_key = timeline_key(
+            args["course"],
+            args["type"],
+            args["title"]
+        )
+
+        # Find the requested event in saved memory
+        event = memory.find_event(
+            args["course"],
+            args["type"],
+            args["title"]
+        )
+
+        previous_event = before_memory.find_event(
+            args["course"],
+            args["type"],
+            args["title"]
+        )
+
+        # Recover a completed event creation
+        if action == "create":
+
+            if (
+                previous_event is None
+                and event is not None
+                and event.date == requested_date
+                and set(event.sources) == sources
+                and event.manual is False
+                and event.updated_at is not None
+            ):
+
+                expected_memory = before_memory.model_copy(
+                    deep=True
+                )
+
+                expected_memory.timeline.append(
+                    event.model_copy(deep=True)
+                )
+
+                # Verify that no unrelated changes occurred
+                if (
+                    expected_memory.model_dump(mode="json")
+                    == memory.model_dump(mode="json")
+                ):
+                    return ok({
+                        "result": "done"
+                    })
+
+            return None
+
+        # Recover a completed event update
+        if action == "update":
+
+            if (
+                previous_event is not None
+                and event is not None
+                and previous_event.event_id == event_id
+                and event.event_id == event_id
+                and previous_event.date != requested_date
+                and previous_event.manual is False
+                and event.manual is False
+                and event.date == requested_date
+                and event.updated_at is not None
+                and set(event.sources)
+                == set(previous_event.sources) | sources
+            ):
+
+                expected_memory = before_memory.model_copy(
+                    deep=True
+                )
+
+                expected_event = expected_memory.find_event(
+                    args["course"],
+                    args["type"],
+                    args["title"]
+                )
+
+                expected_event.date = requested_date
+                expected_event.sources = event.sources.copy()
+                expected_event.updated_at = event.updated_at
+
+                # Verify that only the requested event changed
+                if (
+                    expected_memory.model_dump(mode="json")
+                    == memory.model_dump(mode="json")
+                ):
+                    return ok({
+                        "result": "done"
+                    })
+
+            # Recover a pending manual timeline proposal
+            if (
+                previous_event is None
+                or previous_event.event_id != event_id
+                or previous_event.manual is not True
+            ):
+                return None
+
+            for proposal in memory.proposals:
+
+                change = proposal.timeline
+
+                if (
+                    proposal.tool != "update_timeline"
+                    or proposal.status != "pending"
+                    or proposal.action != "change_manual"
+                    or proposal.target_id != event_id
+                    or change is None
+                ):
+                    continue
+
+                if (
+                    change.action != "update"
+                    or change.event_id != event_id
+                    or change.date != requested_date
+                    or set(change.sources) != sources
+                    or set(proposal.message_ids) != sources
+                    or timeline_key(
+                        change.course,
+                        change.type,
+                        change.title
+                    ) != requested_key
+                ):
+                    continue
+
+                expected_memory = before_memory.model_copy(
+                    deep=True
+                )
+
+                previous_proposal = next(
+                    (
+                        item
+                        for item in before_memory.proposals
+                        if item.id == proposal.id
+                    ),
+                    None
+                )
+
+                if previous_proposal is None:
+
+                    expected_memory.proposals.append(
+                        proposal.model_copy(deep=True)
+                    )
+
+                elif previous_proposal != proposal:
+                    continue
+
+                # A pending proposal must not modify the event
+                if (
+                    expected_memory.model_dump(mode="json")
+                    == memory.model_dump(mode="json")
+                ):
+                    return ok({
+                        "result": "pending",
+                        "proposal_id": proposal.id
+                    })
+
+            return None
+
+        # Fail closed for unsupported write actions
+        return err(
+            "state_check_failed",
+            "Unsupported timeline write action."
+        )
+
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+
+        return err(
+            "state_check_failed",
+            f"Unable to verify saved timeline memory: {exc}",
+            retryable=False
+        )
 
 def _record_attempt(
     attempts: list[dict],
@@ -1559,17 +2100,27 @@ def run_tool(
 
     # Validate tool arguments before execution
     try:
+
         input_model = TOOL_INPUT_MODELS[name]
         validated_args = input_model.model_validate(raw_args)
         args = validated_args.model_dump()
 
     except ValidationError as exc:
+
         errors = []
 
         for error in exc.errors():
-            field = ".".join(str(part) for part in error["loc"])
+
+            field = ".".join(
+                str(part)
+                for part in error["loc"]
+            )
+
             field = field or "input"
-            errors.append(f"{field}: {error['msg']}")
+
+            errors.append(
+                f"{field}: {error['msg']}"
+            )
 
         return _with_attempts(
             err(
@@ -1580,19 +2131,32 @@ def run_tool(
         )
 
     # Identify tools that modify persistent memory
-    is_write_tool = name == "update_categories"
+    is_write_tool = name in {
+        "update_categories",
+        "update_timeline"
+    }
+
+    # Select the appropriate state verification tool
+    state_check_name = (
+        "check_timeline"
+        if name == "update_timeline"
+        else "get_categories"
+    )
 
     # Capture memory before attempting a write
     before_snapshot = None
 
     if is_write_tool:
+
         try:
+
             before_snapshot = _get_memory_snapshot(
                 state,
                 base_dir
             )
 
         except (OSError, ValueError) as exc:
+
             return _with_attempts(
                 err(
                     "state_check_failed",
@@ -1624,9 +2188,9 @@ def run_tool(
         if result["status"] == "ok":
             return _with_attempts(result, attempts)
 
-        # Determine whether the failure is transient
         error = result["error"]
 
+        # Determine whether the failure is transient
         is_transient = (
             error.get("retryable", False)
             and error["type"] not in {
@@ -1643,19 +2207,32 @@ def run_tool(
         # Verify persistent memory after a transient write failure
         if is_write_tool:
 
-            recovered_result = _check_write_state(
-                args,
-                state,
-                base_dir
-            )
+            # Use the appropriate write recovery function
+            if name == "update_timeline":
+
+                recovered_result = _check_timeline_write_state(
+                    args,
+                    state,
+                    base_dir,
+                    before_snapshot
+                )
+
+            else:
+
+                recovered_result = _check_write_state(
+                    args,
+                    state,
+                    base_dir
+                )
 
             # Stop if saved memory cannot be verified
             if (
                 recovered_result is not None
                 and recovered_result["status"] == "error"
             ):
+
                 attempts.append({
-                    "state_check": "get_categories",
+                    "state_check": state_check_name,
                     "applied": None
                 })
 
@@ -1664,10 +2241,11 @@ def run_tool(
                     attempts
                 )
 
-            # Recover an already applied update or saved proposal
+            # Recover an already applied write or saved proposal
             if recovered_result is not None:
+
                 attempts.append({
-                    "state_check": "get_categories",
+                    "state_check": state_check_name,
                     "applied": True
                 })
 
@@ -1676,16 +2254,18 @@ def run_tool(
                     attempts
                 )
 
-            # Verify that memory has not changed
+            # Verify whether persistent memory has changed
             try:
+
                 after_snapshot = _get_memory_snapshot(
                     state,
                     base_dir
                 )
 
             except (OSError, ValueError) as exc:
+
                 attempts.append({
-                    "state_check": "get_categories",
+                    "state_check": state_check_name,
                     "applied": None
                 })
 
@@ -1699,8 +2279,9 @@ def run_tool(
 
             # Do not retry an uncertain or partially applied write
             if after_snapshot != before_snapshot:
+
                 attempts.append({
-                    "state_check": "get_categories",
+                    "state_check": state_check_name,
                     "applied": None
                 })
 
@@ -1715,7 +2296,7 @@ def run_tool(
 
             # Confirm that the write was not applied
             attempts.append({
-                "state_check": "get_categories",
+                "state_check": state_check_name,
                 "applied": False
             })
 
@@ -1723,11 +2304,14 @@ def run_tool(
         if attempt_number == max_attempts:
 
             if is_write_tool:
+
                 message = (
                     "Tool failed after the allowed attempts; "
                     "no change made."
                 )
+
             else:
+
                 message = (
                     "Tool failed after the allowed attempts."
                 )

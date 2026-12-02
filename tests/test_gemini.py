@@ -49,9 +49,20 @@ def test_request_uses_notes_context_and_temperature_0(tmp_path):
 
 def test_function_declarations_are_the_contracts_plus_stop_functions():
     names = [d["name"] for d in function_declarations()]
-    assert names == ["search_emails", "get_categories", "update_categories",
-                     "final_answer", "ask_clarification"]
-    assert "additionalProperties" not in json.dumps(function_declarations())
+
+    assert names == [
+        "search_emails",
+        "get_categories",
+        "update_categories",
+        "check_timeline",
+        "update_timeline",
+        "final_answer",
+        "ask_clarification"
+    ]
+
+    assert "additionalProperties" not in json.dumps(
+        function_declarations()
+    )
 
 
 def test_nullable_type_is_converted():
