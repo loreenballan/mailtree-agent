@@ -1700,16 +1700,24 @@ def test_tool_execution_routing(tmp_path, monkeypatch):
     for name in (
         "search_emails",
         "get_categories",
-        "update_categories"
+        "update_categories",
+        "check_timeline",
+        "update_timeline"
     ):
+
         tools._execute_with_timeout(
-            name, {}, state, tmp_path
+            name,
+            {},
+            state,
+            tmp_path
         )
 
     assert calls == [
         ("read", "search_emails"),
         ("read", "get_categories"),
-        ("write", "update_categories")
+        ("write", "update_categories"),
+        ("read", "check_timeline"),
+        ("write", "update_timeline")
     ]
 
 
@@ -1876,15 +1884,27 @@ def test_update_timeline_invalid_input(changes):
     with pytest.raises(ValidationError):
         tools.UpdateTimelineInput.model_validate(args)
 
-def test_timeline_tools_not_registered(tmp_path):
-    """Do not expose timeline tools before implementation is complete."""
+def test_timeline_tool_registration(tmp_path):
+    """Expose all implemented timeline tools."""
 
     state = _make_state()
 
-    for name in ("check_timeline", "update_timeline"):
+    assert set(tools.TOOL_CONTRACTS) == {
+        "search_emails",
+        "get_categories",
+        "update_categories",
+        "check_timeline",
+        "update_timeline"
+    }
 
-        assert name not in tools.TOOL_CONTRACTS
-        assert name not in tools.TOOL_INPUT_MODELS
+    assert set(tools.TOOL_INPUT_MODELS) == set(
+        tools.TOOL_CONTRACTS
+    )
+
+    for name in (
+        "check_timeline",
+        "update_timeline"
+    ):
 
         result = run_tool(
             name,
@@ -1894,11 +1914,12 @@ def test_timeline_tools_not_registered(tmp_path):
         )
 
         assert result["status"] == "error"
-        assert result["error"]["type"] == "unknown_tool"
+        assert result["error"]["type"] == "invalid_input"
+        assert result["error"]["retryable"] is False
         assert result["attempts"] == []
 
 def test_timeline_contract_fields():
-    """Verify required timeline contract fields."""
+    """Verify timeline contracts and structured output schemas."""
 
     check_contract = tools.CHECK_TIMELINE_CONTRACT
     update_contract = tools.UPDATE_TIMELINE_CONTRACT
@@ -1924,20 +1945,87 @@ def test_timeline_contract_fields():
         "sources"
     }
 
-    assert set(
-        check_contract["output_schema"]["required"]
-    ) == {
+    # Verify the common success and error envelopes
+    for contract in (
+        check_contract,
+        update_contract
+    ):
+
+        output = contract["output_schema"]["oneOf"]
+
+        assert len(output) == 2
+
+        success_schema = output[0]
+        error_schema = output[1]
+
+        assert (
+            success_schema["properties"]["status"]["const"]
+            == "ok"
+        )
+
+        assert set(success_schema["required"]) == {
+            "status",
+            "data",
+            "attempts"
+        }
+
+        assert (
+            error_schema["properties"]["status"]["const"]
+            == "error"
+        )
+
+        assert set(error_schema["required"]) == {
+            "status",
+            "error",
+            "attempts"
+        }
+
+        assert (
+            contract["input_schema"]["additionalProperties"]
+            is False
+        )
+
+    # Verify the timeline read result
+    check_data = (
+        check_contract["output_schema"]["oneOf"][0]
+        ["properties"]["data"]
+    )
+
+    assert set(check_data["required"]) == {
         "events",
         "parsed_date",
         "date_in_source"
     }
 
-    assert len(
-        update_contract["output_schema"]["oneOf"]
-    ) == 2
+    # Verify the timeline write result
+    update_data = (
+        update_contract["output_schema"]["oneOf"][0]
+        ["properties"]["data"]["oneOf"]
+    )
 
-    assert check_contract["input_schema"]["additionalProperties"] is False
-    assert update_contract["input_schema"]["additionalProperties"] is False
+    assert len(update_data) == 2
+
+    done_schema = update_data[0]
+    pending_schema = update_data[1]
+
+    assert (
+        done_schema["properties"]["result"]["const"]
+        == "done"
+    )
+
+    assert set(done_schema["required"]) == {
+        "result"
+    }
+
+    assert (
+        pending_schema["properties"]["result"]["const"]
+        == "pending"
+    )
+
+    assert set(pending_schema["required"]) == {
+        "result",
+        "proposal_id"
+    }
 
 
 def test_category_dedupe_ignores_timeline_proposals(
@@ -2096,3 +2184,1556 @@ def test_category_state_check_ignores_timeline_proposals(
     assert load_memory(
         state.user_id, tmp_path
     ).model_dump() == before
+
+def test_check_timeline_valid_execution(tmp_path):
+    """Return matching events and verify the source date."""
+
+    state = _make_state()
+
+    memory = MailboxMemory(
+        user_id=state.user_id,
+        timeline=[
+            TimelineEvent(
+                event_id="t_exam",
+                course="מבני נתונים",
+                type="exam",
+                title="Final Exam",
+                date="2027-01-20",
+                sources=["e003"]
+            ),
+            TimelineEvent(
+                event_id="t_hw1",
+                course="מבני נתונים",
+                type="submission",
+                title="HW1",
+                date="2026-12-03",
+                sources=["e001"]
+            ),
+            TimelineEvent(
+                event_id="t_other",
+                course="בסיסי נתונים",
+                type="exam",
+                title="Final Exam",
+                date="2027-01-28",
+                sources=["e012"]
+            )
+        ]
+    )
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "מבני נתונים",
+            "type": "exam",
+            "title": " final exam ",
+            "date_text": "25.01.2027",
+            "source_id": "e005"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    data = result["data"]
+
+    assert len(data["events"]) == 1
+    assert data["events"][0]["event_id"] == "t_exam"
+    assert data["events"][0]["date"] == "2027-01-20"
+
+    assert data["parsed_date"] == "2027-01-25"
+    assert data["date_in_source"] is True
+
+    assert result["attempts"] == [
+        {"attempt": 1, "status": "ok"}
+    ]
+
+    after = load_memory(
+        state.user_id, tmp_path
+    ).model_dump(mode="json")
+
+    assert after == before
+
+@pytest.mark.parametrize("args", [
+    {"type": "exam"},
+    {"course": "Python"},
+    {"course": "Python", "type": "meeting"},
+    {"course": "", "type": "exam"},
+    {
+        "course": "Python",
+        "type": "exam",
+        "user_id": "user_b"
+    },
+])
+def test_check_timeline_invalid_execution(args, tmp_path):
+    """Reject invalid arguments before tool execution."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        args,
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+    assert result["error"]["retryable"] is False
+    assert result["attempts"] == []
+
+@pytest.mark.parametrize("date_text", [
+    "31.02.2026",
+    "next week",
+    "15.12",
+])
+def test_check_timeline_unparseable_date(
+    date_text, tmp_path
+):
+    """Reject invalid or incomplete calendar dates."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "Python",
+            "type": "exam",
+            "date_text": date_text
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "date_not_parsed"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "date_not_parsed",
+            "transient": False
+        }
+    ]
+
+@pytest.mark.parametrize("date_text", [
+    "30.01.2027",
+    "25.11.2026",
+])
+def test_check_timeline_date_not_in_source(
+    date_text, tmp_path
+):
+    """Do not treat missing dates or email metadata as evidence."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "מבני נתונים",
+            "type": "exam",
+            "date_text": date_text,
+            "source_id": "e005"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["date_in_source"] is False
+
+def test_check_timeline_without_date(tmp_path):
+    """Read events without requiring a date or source."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "Python",
+            "type": "exam"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    assert result["data"] == {
+        "events": [],
+        "parsed_date": None,
+        "date_in_source": None
+    }
+
+@pytest.mark.parametrize("source_id", [
+    "e040",
+    "e999",
+])
+def test_check_timeline_invalid_source(
+    source_id, tmp_path
+):
+    """Reject foreign or nonexistent email sources."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "Python",
+            "type": "exam",
+            "date_text": "20.12.2026",
+            "source_id": source_id
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "not_found"
+    assert result["error"]["retryable"] is False
+    assert len(result["attempts"]) == 1
+
+def test_check_timeline_user_isolation(tmp_path):
+    """Never expose another user's timeline events."""
+
+    memory = MailboxMemory(
+        user_id="user_b",
+        timeline=[
+            TimelineEvent(
+                event_id="t_private",
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2026-12-20",
+                sources=["e040"]
+            )
+        ]
+    )
+
+    save_memory(memory, tmp_path)
+
+    state = _make_state()
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "Python",
+            "type": "exam"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["events"] == []
+
+    other_memory = load_memory("user_b", tmp_path)
+
+    assert len(other_memory.timeline) == 1
+    assert other_memory.timeline[0].event_id == "t_private"
+
+def test_check_timeline_transient_failure(
+    tmp_path, monkeypatch
+):
+    """Retry a temporary timeline read failure once."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        if len(calls) == 1:
+            return tools.err(
+                "timeout",
+                "Simulated timeline timeout.",
+                retryable=True
+            )
+
+        return tools._execute_tool_once(
+            name, args, state, base_dir
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "מבני נתונים",
+            "type": "exam",
+            "date_text": "25.01.2027",
+            "source_id": "e005"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["date_in_source"] is True
+
+    assert calls == [
+        "check_timeline",
+        "check_timeline"
+    ]
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "attempt": 2,
+            "status": "ok"
+        }
+    ]
+
+def test_check_timeline_retry_exhausted(
+    tmp_path, monkeypatch
+):
+    """Stop after the allowed timeline read attempts."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated persistent timeout.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "Python",
+            "type": "exam"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 2
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "tool_failed"
+    assert result["error"]["retryable"] is True
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "attempt": 2,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        }
+    ]
+
+def _make_timeline_execution_memory(manual=False):
+    """Create memory with an existing exam event."""
+
+    return MailboxMemory(
+        user_id="user_a",
+        timeline=[
+            TimelineEvent(
+                event_id="t_exam",
+                course="מבני נתונים",
+                type="exam",
+                title="Final Exam",
+                date="2027-01-20",
+                sources=["e003"],
+                manual=manual
+            )
+        ]
+    )
+
+
+def _make_timeline_execution_create(**changes):
+    """Build a valid timeline creation request."""
+
+    args = {
+        "action": "create",
+        "course": "מבני נתונים",
+        "type": "exam",
+        "title": "Final Exam",
+        "date": "2027-01-20",
+        "sources": ["e003"]
+    }
+
+    args.update(changes)
+
+    return args
+
+
+def _make_timeline_execution_update(**changes):
+    """Build a valid timeline update request."""
+
+    args = {
+        "action": "update",
+        "event_id": "t_exam",
+        "course": "מבני נתונים",
+        "type": "exam",
+        "title": "Final Exam",
+        "date": "2027-01-25",
+        "sources": ["e005"]
+    }
+
+    args.update(changes)
+
+    return args
+
+def test_update_timeline_create_execution(tmp_path):
+    """Create and persist a new timeline event."""
+
+    state = _make_state()
+    args = _make_timeline_execution_create()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result == {
+        "status": "ok",
+        "data": {
+            "result": "done"
+        }
+    }
+
+    memory = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(memory.timeline) == 1
+    assert memory.proposals == []
+
+    event = memory.timeline[0]
+
+    assert event.event_id.startswith("t_")
+    assert event.course == "מבני נתונים"
+    assert event.type == "exam"
+    assert event.title == "Final Exam"
+    assert event.date == "2027-01-20"
+    assert event.sources == ["e003"]
+    assert event.manual is False
+    assert event.updated_at is not None
+
+def test_update_timeline_automatic_execution(tmp_path):
+    """Update an automatic event without creating a duplicate."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory()
+
+    save_memory(memory, tmp_path)
+
+    args = _make_timeline_execution_update()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result == {
+        "status": "ok",
+        "data": {
+            "result": "done"
+        }
+    }
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.timeline) == 1
+    assert saved.proposals == []
+
+    event = saved.timeline[0]
+
+    assert event.event_id == "t_exam"
+    assert event.course == "מבני נתונים"
+    assert event.type == "exam"
+    assert event.title == "Final Exam"
+    assert event.date == "2027-01-25"
+    assert event.sources == ["e003", "e005"]
+    assert event.manual is False
+    assert event.updated_at is not None
+
+def test_update_timeline_manual_execution(tmp_path):
+    """Save a pending proposal without modifying a manual event."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    before_event = memory.timeline[0].model_dump()
+
+    args = _make_timeline_execution_update()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.timeline) == 1
+    assert len(saved.proposals) == 1
+
+    # The original event must remain unchanged
+    assert saved.timeline[0].model_dump() == before_event
+
+    proposal = saved.proposals[0]
+
+    assert proposal.id == result["data"]["proposal_id"]
+    assert proposal.id.startswith("p_")
+    assert proposal.tool == "update_timeline"
+    assert proposal.action == "change_manual"
+    assert proposal.target_id == "t_exam"
+    assert proposal.status == "pending"
+    assert proposal.message_ids == ["e005"]
+    assert proposal.approval_id is None
+    assert proposal.decided_at is None
+
+    assert proposal.timeline is not None
+    assert proposal.timeline.action == "update"
+    assert proposal.timeline.event_id == "t_exam"
+    assert proposal.timeline.course == "מבני נתונים"
+    assert proposal.timeline.type == "exam"
+    assert proposal.timeline.title == "Final Exam"
+    assert proposal.timeline.date == "2027-01-25"
+    assert proposal.timeline.sources == ["e005"]
+
+def test_update_timeline_duplicate_pending_proposal(tmp_path):
+    """Reuse an identical pending timeline proposal."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    args = _make_timeline_execution_update()
+
+    first = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    before_second = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    second = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert first["status"] == "ok"
+    assert second["status"] == "ok"
+
+    assert first["data"]["result"] == "pending"
+    assert second["data"]["result"] == "pending"
+
+    assert (
+        first["data"]["proposal_id"]
+        == second["data"]["proposal_id"]
+    )
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.proposals) == 1
+    assert saved.timeline[0].date == "2027-01-20"
+    assert saved.model_dump() == before_second
+
+@pytest.mark.parametrize("manual, changes", [
+    (
+        False,
+        {"date": "2027-01-30"}
+    ),
+    (
+        True,
+        {"date": "2027-01-30"}
+    ),
+    (
+        False,
+        {"sources": ["e040"]}
+    ),
+    (
+        False,
+        {"event_id": "t_missing"}
+    ),
+    (
+        False,
+        {"date": "2027-01-20"}
+    ),
+    (
+        False,
+        {"course": "Java"}
+    ),
+])
+def test_update_timeline_denied_execution(
+    manual,
+    changes,
+    tmp_path
+):
+    """Reject forbidden changes without modifying memory."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory(
+        manual=manual
+    )
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    args = _make_timeline_execution_update(
+        **changes
+    )
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+    assert result["error"]["retryable"] is False
+
+    after = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    assert after == before
+    assert after["proposals"] == []
+
+def test_update_timeline_duplicate_create_execution(tmp_path):
+    """Reject duplicate event creation without changing memory."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory()
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    args = _make_timeline_execution_create()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+    assert "duplicate" in result["error"]["message"]
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.timeline) == 1
+    assert saved.model_dump() == before
+
+def test_update_timeline_execution_user_isolation(tmp_path):
+    """A timeline write must not modify another user's memory."""
+
+    state = _make_state()
+
+    other_memory = MailboxMemory(
+        user_id="user_b",
+        timeline=[
+            TimelineEvent(
+                event_id="t_private",
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2027-02-01",
+                sources=["e040"]
+            )
+        ]
+    )
+
+    save_memory(other_memory, tmp_path)
+
+    before_other = load_memory(
+        "user_b",
+        tmp_path
+    ).model_dump()
+
+    args = _make_timeline_execution_create()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+
+    saved_a = load_memory(
+        "user_a",
+        tmp_path
+    )
+
+    saved_b = load_memory(
+        "user_b",
+        tmp_path
+    )
+
+    assert len(saved_a.timeline) == 1
+    assert saved_a.timeline[0].sources == ["e003"]
+
+    assert saved_b.model_dump() == before_other
+
+def test_update_timeline_preserves_categories(tmp_path):
+    """Timeline updates must preserve existing category data."""
+
+    state = _make_state()
+
+    memory = MailboxMemory(
+        user_id=state.user_id
+    )
+
+    memory.categories.append(
+        Category(
+            id="c_courses",
+            name="Courses"
+        )
+    )
+
+    memory.assignments["e001"] = Assignment(
+        category_id="c_courses",
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    args = _make_timeline_execution_create()
+
+    result = tools.update_timeline(
+        **args,
+        state=state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    after = saved.model_dump()
+
+    assert len(saved.timeline) == 1
+
+    assert after["categories"] == before["categories"]
+    assert after["assignments"] == before["assignments"]
+    assert after["proposals"] == before["proposals"]
+
+
+def test_timeline_retry_before_save(
+    tmp_path,
+    monkeypatch,
+):
+    """Retry only after verifying unchanged timeline memory."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        if len(calls) == 1:
+
+            return tools.err(
+                "timeout",
+                "Timeout before saving.",
+                retryable=True
+            )
+
+        return tools._execute_tool_once(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_create(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"] == {"result": "done"}
+    assert len(calls) == 2
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "check_timeline",
+            "applied": False
+        },
+        {
+            "attempt": 2,
+            "status": "ok"
+        }
+    ]
+
+    saved = load_memory(state.user_id, tmp_path)
+
+    assert len(saved.timeline) == 1
+    assert saved.timeline[0].date == "2027-01-20"
+
+@pytest.mark.parametrize("action", [
+    "create",
+    "update"
+])
+def test_timeline_timeout_after_save(
+    action,
+    tmp_path,
+    monkeypatch
+):
+    """Recover an already saved event without repeating the write."""
+
+    state = _make_state()
+    calls = []
+
+    if action == "create":
+
+        args = _make_timeline_execution_create()
+
+    else:
+
+        memory = _make_timeline_execution_memory()
+
+        save_memory(memory, tmp_path)
+
+        args = _make_timeline_execution_update()
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        saved_result = tools._execute_tool_once(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+        assert saved_result["status"] == "ok"
+        assert saved_result["data"]["result"] == "done"
+
+        return tools.err(
+            "timeout",
+            "Timeout after saving.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        args,
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"] == {"result": "done"}
+    assert len(calls) == 1
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "check_timeline",
+            "applied": True
+        }
+    ]
+
+    saved = load_memory(state.user_id, tmp_path)
+
+    assert len(saved.timeline) == 1
+    assert saved.timeline[0].date == args["date"]
+
+    if action == "update":
+
+        assert saved.timeline[0].event_id == "t_exam"
+        assert saved.timeline[0].sources == [
+            "e003",
+            "e005"
+        ]
+
+def test_timeline_pending_proposal_timeout(
+    tmp_path,
+    monkeypatch
+):
+    """Recover a saved pending proposal without duplication."""
+
+    state = _make_state()
+
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    calls = []
+    proposal_ids = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        saved_result = tools._execute_tool_once(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+        assert saved_result["status"] == "ok"
+        assert saved_result["data"]["result"] == "pending"
+
+        proposal_ids.append(
+            saved_result["data"]["proposal_id"]
+        )
+
+        return tools.err(
+            "timeout",
+            "Timeout after saving proposal.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    assert result["data"] == {
+        "result": "pending",
+        "proposal_id": proposal_ids[0]
+    }
+
+    assert len(calls) == 1
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "check_timeline",
+            "applied": True
+        }
+    ]
+
+    saved = load_memory(state.user_id, tmp_path)
+
+    assert len(saved.proposals) == 1
+    assert saved.proposals[0].id == proposal_ids[0]
+    assert saved.proposals[0].status == "pending"
+
+    assert saved.timeline[0].date == "2027-01-20"
+    assert saved.timeline[0].manual is True
+
+def test_timeline_retry_exhausted_no_change(
+    tmp_path,
+    monkeypatch
+):
+    """Report exhausted retries only after verifying no changes."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory()
+
+    save_memory(memory, tmp_path)
+
+    before = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated persistent timeout.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 2
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "tool_failed"
+    assert result["error"]["retryable"] is True
+    assert "no change made" in result["error"]["message"]
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "check_timeline",
+            "applied": False
+        },
+        {
+            "attempt": 2,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "state_check": "check_timeline",
+            "applied": False
+        }
+    ]
+
+    after = load_memory(
+        state.user_id,
+        tmp_path
+    ).model_dump()
+
+    assert after == before
+
+def test_timeline_retry_state_check_failure(
+    tmp_path,
+    monkeypatch
+):
+    """Do not retry when saved timeline memory cannot be verified."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        return tools.err(
+            "timeout",
+            "Simulated timeout.",
+            retryable=True
+        )
+
+    def failing_state_check(
+        args,
+        state,
+        base_dir,
+        before_snapshot
+    ):
+
+        return tools.err(
+            "state_check_failed",
+            "Unable to verify saved timeline memory.",
+            retryable=False
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    monkeypatch.setattr(
+        tools,
+        "_check_timeline_write_state",
+        failing_state_check
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_create(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"][-1] == {
+        "state_check": "check_timeline",
+        "applied": None
+    }
+
+    assert "no change made" not in result["error"]["message"]
+
+def test_timeline_retry_partial_memory_change(
+    tmp_path,
+    monkeypatch
+):
+    """Stop when persisted changes do not match the full request."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory()
+
+    save_memory(memory, tmp_path)
+
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        saved = load_memory(
+            state.user_id,
+            base_dir
+        )
+
+        # Simulate an incomplete update without source evidence
+        saved.timeline[0].date = args["date"]
+
+        save_memory(saved, base_dir)
+
+        return tools.err(
+            "timeout",
+            "Timeout after an incomplete change.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"][-1] == {
+        "state_check": "check_timeline",
+        "applied": None
+    }
+
+    assert "no change made" not in result["error"]["message"]
+
+def test_timeline_retry_unauthorized_manual_change(
+    tmp_path,
+    monkeypatch
+):
+    """Never recover an unauthorized manual update as successful."""
+
+    state = _make_state()
+
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+
+        calls.append(name)
+
+        saved = load_memory(
+            state.user_id,
+            base_dir
+        )
+
+        # Simulate an unauthorized persisted modification
+        saved.timeline[0].date = args["date"]
+        saved.timeline[0].sources = [
+            "e003",
+            "e005"
+        ]
+
+        save_memory(saved, base_dir)
+
+        return tools.err(
+            "timeout",
+            "Timeout after unexpected manual change.",
+            retryable=True
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert len(calls) == 1
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "state_check_failed"
+
+    assert result["attempts"][-1] == {
+        "state_check": "check_timeline",
+        "applied": None
+    }
+
+def test_update_timeline_dispatcher_create(tmp_path):
+    """Execute and persist a timeline creation through run_tool."""
+
+    state = _make_state()
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_create(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result == {
+        "status": "ok",
+        "data": {
+            "result": "done"
+        },
+        "attempts": [
+            {
+                "attempt": 1,
+                "status": "ok"
+            }
+        ]
+    }
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.timeline) == 1
+    assert saved.timeline[0].date == "2027-01-20"
+    assert saved.timeline[0].sources == ["e003"]
+    assert saved.timeline[0].manual is False
+
+def test_update_timeline_dispatcher_update(tmp_path):
+    """Execute an automatic timeline update through run_tool."""
+
+    state = _make_state()
+    memory = _make_timeline_execution_memory()
+
+    save_memory(memory, tmp_path)
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"] == {"result": "done"}
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "ok"
+        }
+    ]
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert len(saved.timeline) == 1
+    assert saved.timeline[0].event_id == "t_exam"
+    assert saved.timeline[0].date == "2027-01-25"
+
+    assert saved.timeline[0].sources == [
+        "e003",
+        "e005"
+    ]
+
+def test_update_timeline_dispatcher_pending(tmp_path):
+    """Persist a pending proposal instead of changing a manual event."""
+
+    state = _make_state()
+
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    before_event = memory.timeline[0].model_dump()
+
+    result = run_tool(
+        "update_timeline",
+        _make_timeline_execution_update(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "pending"
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "ok"
+        }
+    ]
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert saved.timeline[0].model_dump() == before_event
+
+    assert len(saved.proposals) == 1
+
+    proposal = saved.proposals[0]
+
+    assert proposal.id == result["data"]["proposal_id"]
+    assert proposal.tool == "update_timeline"
+    assert proposal.status == "pending"
+    assert proposal.timeline.date == "2027-01-25"
+
+@pytest.mark.parametrize("changes", [
+    {"type": "meeting"},
+    {"date": "2027-02-30"},
+    {"sources": []},
+    {"event_id": "t_invalid"},
+    {"user_id": "user_b"},
+])
+def test_update_timeline_dispatcher_invalid_input(
+    changes,
+    tmp_path
+):
+    """Reject invalid timeline arguments before execution."""
+
+    state = _make_state()
+
+    args = _make_timeline_execution_create(
+        **changes
+    )
+
+    result = run_tool(
+        "update_timeline",
+        args,
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+    assert result["error"]["retryable"] is False
+    assert result["attempts"] == []
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert saved.timeline == []
+    assert saved.proposals == []
+
+def test_update_timeline_dispatcher_denied(tmp_path):
+    """Prevent unauthorized writes through the real dispatcher."""
+
+    state = _make_state()
+
+    memory = _make_timeline_execution_memory(
+        manual=True
+    )
+
+    save_memory(memory, tmp_path)
+
+    before = memory.model_dump()
+
+    args = _make_timeline_execution_update(
+        date="2027-01-30"
+    )
+
+    result = run_tool(
+        "update_timeline",
+        args,
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+    assert result["error"]["retryable"] is False
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "permission_denied",
+            "transient": False
+        }
+    ]
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert saved.model_dump() == before
+
+def test_timeline_read_after_write(tmp_path):
+    """Read a persisted event using the registered timeline tools."""
+
+    state = _make_state()
+
+    created = run_tool(
+        "update_timeline",
+        _make_timeline_execution_create(),
+        state,
+        base_dir=tmp_path
+    )
+
+    assert created["status"] == "ok"
+    assert created["data"]["result"] == "done"
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "מבני נתונים",
+            "type": "exam",
+            "title": "Final Exam",
+            "date_text": "20.01.2027",
+            "source_id": "e003"
+        },
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    data = result["data"]
+
+    assert len(data["events"]) == 1
+    assert data["events"][0]["date"] == "2027-01-20"
+    assert data["events"][0]["sources"] == ["e003"]
+    assert data["parsed_date"] == "2027-01-20"
+    assert data["date_in_source"] is True

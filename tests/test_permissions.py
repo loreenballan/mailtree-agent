@@ -21,6 +21,8 @@ from src.state import (
     MAX_SUBS_PER_MAIN,
     load_memory,
     save_memory,
+    TimelineEvent,
+    TimelineChange
 )
 
 from src.permissions import (
@@ -1088,3 +1090,777 @@ def test_rejected_proposal_with_new_emails_allowed(
 
     assert verdict == NEEDS_APPROVAL
     assert memory.model_dump() == before
+
+@pytest.fixture
+def timeline_emails(tmp_path, monkeypatch):
+    """Provide isolated email evidence for timeline permissions."""
+
+    emails = [
+        {
+            "id": "e101",
+            "mailbox": "user_a",
+            "subject": "Python exam",
+            "body": "The exam is scheduled for 20.01.2027.",
+            "date": "2026-11-22"
+        },
+        {
+            "id": "e102",
+            "mailbox": "user_a",
+            "subject": "Python exam update",
+            "body": "The exam moved to 25.01.2027 instead of 20.01.2027.",
+            "date": "2026-11-25"
+        },
+        {
+            "id": "e103",
+            "mailbox": "user_a",
+            "subject": "Old Python exam announcement",
+            "body": "The exam is scheduled for 15.01.2027.",
+            "date": "2026-11-20"
+        },
+        {
+            "id": "e104",
+            "mailbox": "user_b",
+            "subject": "Python exam",
+            "body": "The exam is scheduled for 30.01.2027.",
+            "date": "2026-11-26"
+        },
+        {
+            "id": "e105",
+            "mailbox": "user_a",
+            "subject": "Python course materials",
+            "body": "New study materials are available.",
+            "date": "2026-11-27"
+        },
+        {
+            "id": "e106",
+            "mailbox": "user_a",
+            "subject": "Python exam announcement",
+            "body": "The exam is scheduled for 22.01.2027.",
+            "date": "2026-11-22"
+        }
+    ]
+
+    emails_path = tmp_path / "emails.json"
+
+    emails_path.write_text(
+        json.dumps(emails),
+        encoding="utf-8"
+    )
+
+    monkeypatch.setattr(
+        permissions,
+        "EMAILS_PATH",
+        emails_path
+    )
+
+    return emails
+
+def _make_timeline_memory(manual=False):
+    """Create memory containing one existing timeline event."""
+
+    return MailboxMemory(
+        user_id="user_a",
+        timeline=[
+            TimelineEvent(
+                event_id="t_exam",
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2027-01-20",
+                sources=["e101"],
+                manual=manual
+            )
+        ]
+    )
+
+
+def _make_timeline_create_action(**changes):
+    """Create a valid timeline creation request."""
+
+    action = {
+        "action": "create",
+        "course": "Python",
+        "type": "exam",
+        "title": "Final Exam",
+        "date": "2027-01-20",
+        "sources": ["e101"]
+    }
+
+    action.update(changes)
+
+    return action
+
+
+def _make_timeline_update_action(**changes):
+    """Create a valid timeline update request."""
+
+    action = {
+        "action": "update",
+        "event_id": "t_exam",
+        "course": "Python",
+        "type": "exam",
+        "title": "Final Exam",
+        "date": "2027-01-25",
+        "sources": ["e102"]
+    }
+
+    action.update(changes)
+
+    return action
+
+def test_timeline_create_allowed(timeline_emails):
+    """Allow a new event supported by explicit email evidence."""
+
+    state = _make_state()
+    memory = _make_memory()
+    action = _make_timeline_create_action()
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == ALLOW
+    assert memory.model_dump() == before
+
+@pytest.mark.parametrize("changes, expected_reason", [
+    (
+        {"date": "2027-01-30"},
+        "does not appear"
+    ),
+    (
+        {"sources": ["e104"], "date": "2027-01-30"},
+        "current mailbox"
+    ),
+    (
+        {"sources": ["e999"]},
+        "current mailbox"
+    ),
+    (
+        {"sources": ["e101", "e104"]},
+        "current mailbox"
+    ),
+    (
+        {"sources": []},
+        "Valid source email IDs"
+    ),
+    (
+        {"sources": ["e101", "e101"]},
+        "Duplicate source IDs"
+    ),
+    (
+        {"type": "meeting"},
+        "Only submissions and exams"
+    ),
+    (
+        {"date": "2027-02-30"},
+        "valid calendar date"
+    ),
+    (
+        {"date": "20.01.2027"},
+        "YYYY-MM-DD"
+    ),
+    (
+        {"event_id": "t_fake"},
+        "must not specify an event ID"
+    ),
+    (
+        {"course": " "},
+        "valid course and event title"
+    ),
+    (
+        {"sources": ["e105"], "date": "2026-11-27"},
+        "does not appear"
+    ),
+])
+def test_timeline_create_denied(
+    timeline_emails,
+    changes,
+    expected_reason
+):
+    """Reject invalid or unauthorized timeline creation requests."""
+
+    state = _make_state()
+    memory = _make_memory()
+
+    action = _make_timeline_create_action(**changes)
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert expected_reason in reason
+    assert memory.model_dump() == before
+
+def test_timeline_duplicate_event_denied(timeline_emails):
+    """Reject creation of the same event with the same date."""
+
+    state = _make_state()
+    memory = _make_timeline_memory()
+
+    action = _make_timeline_create_action(
+        course=" python ",
+        title=" final exam "
+    )
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "duplicate" in reason
+    assert memory.model_dump() == before
+
+def test_timeline_create_requires_update(timeline_emails):
+    """Require update when the event identity already exists."""
+
+    state = _make_state()
+    memory = _make_timeline_memory()
+
+    action = _make_timeline_create_action(
+        date="2027-01-25",
+        sources=["e102"]
+    )
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "use update" in reason
+    assert memory.model_dump() == before
+
+def test_timeline_update_allowed(timeline_emails):
+    """Allow a date change supported by newer evidence."""
+
+    state = _make_state()
+    memory = _make_timeline_memory(manual=False)
+    action = _make_timeline_update_action()
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == ALLOW
+    assert memory.model_dump() == before
+
+def test_timeline_manual_update_requires_approval(
+    timeline_emails
+):
+    """Require user approval before changing a manual event."""
+
+    state = _make_state()
+    memory = _make_timeline_memory(manual=True)
+    action = _make_timeline_update_action()
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == NEEDS_APPROVAL
+    assert "user approval" in reason
+    assert memory.model_dump() == before
+
+    assert memory.timeline[0].date == "2027-01-20"
+    assert memory.timeline[0].manual is True
+
+@pytest.mark.parametrize("changes, expected_reason", [
+    (
+        {"event_id": None},
+        "valid event ID"
+    ),
+    (
+        {"event_id": "t_missing"},
+        "does not exist"
+    ),
+    (
+        {"course": "Java"},
+        "identity does not match"
+    ),
+    (
+        {"title": "HW3"},
+        "identity does not match"
+    ),
+    (
+        {"type": "submission"},
+        "identity does not match"
+    ),
+    (
+        {"date": "2027-01-20"},
+        "no_change"
+    ),
+    (
+        {"date": "2027-01-15", "sources": ["e103"]},
+        "newer email"
+    ),
+    (
+        {"date": "2027-01-22", "sources": ["e106"]},
+        "newer email"
+    ),
+    (
+        {"date": "2027-01-30", "sources": ["e104"]},
+        "current mailbox"
+    ),
+    (
+        {"date": "2027-01-30"},
+        "does not appear"
+    ),
+    (
+        {
+            "date": "2027-01-15",
+            "sources": ["e103", "e105"]
+        },
+        "newer email"
+    ),
+])
+def test_timeline_update_denied(
+    timeline_emails,
+    changes,
+    expected_reason
+):
+    """Reject updates that violate timeline permission rules."""
+
+    state = _make_state()
+    memory = _make_timeline_memory()
+
+    action = _make_timeline_update_action(**changes)
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert expected_reason in reason
+    assert memory.model_dump() == before
+
+def test_timeline_manual_update_invalid_evidence(
+    timeline_emails
+):
+    """Manual events still require valid source evidence."""
+
+    state = _make_state()
+    memory = _make_timeline_memory(manual=True)
+
+    action = _make_timeline_update_action(
+        date="2027-01-30"
+    )
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "does not appear" in reason
+    assert memory.model_dump() == before
+
+def test_timeline_update_without_new_evidence(
+    timeline_emails
+):
+    """Reject a date change based only on an already used source."""
+
+    state = _make_state()
+    memory = _make_timeline_memory()
+
+    memory.timeline[0].sources = [
+        "e101",
+        "e102"
+    ]
+
+    action = _make_timeline_update_action(
+        sources=["e102"]
+    )
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "new source evidence" in reason
+    assert memory.model_dump() == before
+
+def test_timeline_permission_wrong_mailbox(
+    timeline_emails
+):
+    """Deny timeline requests using another user's memory."""
+
+    state = _make_state()
+
+    memory = MailboxMemory(
+        user_id="user_b"
+    )
+
+    action = _make_timeline_create_action()
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "current user" in reason
+    assert memory.model_dump() == before
+
+def _make_pending_timeline_memory():
+    """Create a manual timeline event with a pending change."""
+
+    memory = _make_timeline_memory(manual=True)
+
+    memory.proposals.append(
+        Proposal(
+            id="p_timeline",
+            tool="update_timeline",
+            action="change_manual",
+            message_ids=["e102"],
+            target_id="t_exam",
+            status="pending",
+            timeline=TimelineChange(
+                action="update",
+                event_id="t_exam",
+                course="Python",
+                type="exam",
+                title="Final Exam",
+                date="2027-01-25",
+                sources=["e102"]
+            )
+        )
+    )
+
+    return memory
+
+def test_timeline_approve_proposal(timeline_emails):
+    """Apply a manual date change after explicit approval."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    before = memory.model_dump()
+
+    updated, approval_id = approve_proposal(
+        "p_timeline",
+        state,
+        memory
+    )
+
+    event = updated.timeline[0]
+    proposal = updated.proposals[0]
+
+    assert event.event_id == "t_exam"
+    assert event.date == "2027-01-25"
+    assert event.sources == ["e101", "e102"]
+    assert event.manual is True
+    assert event.updated_at is not None
+
+    assert proposal.status == "approved"
+    assert proposal.approval_id == approval_id
+    assert approval_id.startswith("a_")
+    assert proposal.decided_at is not None
+    assert event.updated_at == proposal.decided_at
+
+    assert memory.model_dump() == before
+    assert updated.categories == memory.categories
+    assert updated.assignments == memory.assignments
+
+def test_timeline_reject_proposal(timeline_emails):
+    """Reject a proposal without changing the timeline event."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    before = memory.model_dump()
+    original_event = memory.timeline[0].model_dump()
+
+    updated = reject_proposal(
+        "p_timeline",
+        state,
+        memory
+    )
+
+    proposal = updated.proposals[0]
+
+    assert proposal.status == "rejected"
+    assert proposal.approval_id is None
+    assert proposal.decided_at is not None
+
+    assert updated.timeline[0].model_dump() == original_event
+    assert memory.model_dump() == before
+
+@pytest.mark.parametrize("decision", [
+    "approve",
+    "reject"
+])
+def test_timeline_proposal_cannot_be_processed_twice(
+    timeline_emails,
+    decision
+):
+    """Prevent repeated approval or rejection."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    if decision == "approve":
+        updated, _ = approve_proposal(
+            "p_timeline",
+            state,
+            memory
+        )
+
+    else:
+        updated = reject_proposal(
+            "p_timeline",
+            state,
+            memory
+        )
+
+    before = updated.model_dump()
+
+    with pytest.raises(
+        ValueError,
+        match="already been processed"
+    ):
+        approve_proposal(
+            "p_timeline",
+            state,
+            updated
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="already been processed"
+    ):
+        reject_proposal(
+            "p_timeline",
+            state,
+            updated
+        )
+
+    assert updated.model_dump() == before
+
+def test_timeline_approve_outdated_proposal(
+    timeline_emails
+):
+    """Reject approval when the requested change is outdated."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    # Simulate a date change after the proposal was created
+    memory.timeline[0].date = "2027-01-25"
+
+    before = memory.model_dump()
+
+    with pytest.raises(
+        ValueError,
+        match="no_change"
+    ):
+        approve_proposal(
+            "p_timeline",
+            state,
+            memory
+        )
+
+    assert memory.model_dump() == before
+    assert memory.proposals[0].status == "pending"
+
+def test_timeline_approve_invalid_evidence(
+    timeline_emails
+):
+    """Reject approval when the proposed date lacks evidence."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    memory.proposals[0].timeline.date = "2027-01-30"
+
+    before = memory.model_dump()
+
+    with pytest.raises(
+        ValueError,
+        match="does not appear"
+    ):
+        approve_proposal(
+            "p_timeline",
+            state,
+            memory
+        )
+
+    assert memory.model_dump() == before
+
+@pytest.mark.parametrize("decision", [
+    "approve",
+    "reject"
+])
+def test_timeline_proposal_wrong_mailbox(
+    timeline_emails,
+    decision
+):
+    """Prevent decisions on another user's timeline proposal."""
+
+    state = RunState(
+        user_id="user_b",
+        thread_id="test_thread",
+        message_id="e104"
+    )
+
+    memory = _make_pending_timeline_memory()
+
+    before = memory.model_dump()
+
+    operation = (
+        approve_proposal
+        if decision == "approve"
+        else reject_proposal
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="current user"
+    ):
+        operation(
+            "p_timeline",
+            state,
+            memory
+        )
+
+    assert memory.model_dump() == before
+
+def test_timeline_rejected_proposal_without_new_evidence(
+    timeline_emails
+):
+    """Prevent repeating a rejected change with the same sources."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    memory = reject_proposal(
+        "p_timeline",
+        state,
+        memory
+    )
+
+    action = _make_timeline_update_action()
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == DENY
+    assert "new source evidence" in reason
+    assert memory.model_dump() == before
+
+def test_timeline_rejected_proposal_with_newer_evidence(
+    timeline_emails,
+    tmp_path
+):
+    """Allow a new proposal when newer evidence becomes available."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    memory = reject_proposal(
+        "p_timeline",
+        state,
+        memory
+    )
+
+    new_email = {
+        "id": "e107",
+        "mailbox": "user_a",
+        "subject": "Confirmed Python exam date",
+        "body": "The confirmed exam date is 25.01.2027.",
+        "date": "2026-11-29"
+    }
+
+    emails_path = tmp_path / "emails.json"
+
+    emails_path.write_text(
+        json.dumps(timeline_emails + [new_email]),
+        encoding="utf-8"
+    )
+
+    action = _make_timeline_update_action(
+        sources=["e107"]
+    )
+
+    before = memory.model_dump()
+
+    verdict, reason = authorize(
+        action,
+        state,
+        memory
+    )
+
+    assert verdict == NEEDS_APPROVAL
+    assert memory.model_dump() == before
+
+def test_timeline_approval_persistence(
+    timeline_emails,
+    tmp_path
+):
+    """Persist and reload the approved timeline change."""
+
+    state = _make_state()
+    memory = _make_pending_timeline_memory()
+
+    updated, approval_id = approve_proposal(
+        "p_timeline",
+        state,
+        memory
+    )
+
+    save_memory(updated, tmp_path)
+
+    saved = load_memory(
+        state.user_id,
+        tmp_path
+    )
+
+    assert saved.timeline[0].date == "2027-01-25"
+    assert saved.timeline[0].manual is True
+
+    assert saved.proposals[0].status == "approved"
+    assert saved.proposals[0].approval_id == approval_id
+
+    assert saved.model_dump() == updated.model_dump()
