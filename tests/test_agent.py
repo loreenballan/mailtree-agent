@@ -340,3 +340,71 @@ def test_save_trace_keeps_attempts(tmp_path, monkeypatch):
 
     first = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
     assert first["attempts"][0] == TIMEOUT
+
+
+# ---------------------------------------------------------------------------
+# Timeline tools in the agent loop (fake runner: only the agent side is tested
+# here; tools.py and the permission policy have their own tests)
+# ---------------------------------------------------------------------------
+TIMELINE_UPDATE = {"kind": "tool", "name": "update_timeline", "args": {
+    "action": "update", "event_id": "t_ml_hw3", "course": "Machine Learning",
+    "type": "submission", "title": "HW3", "date": "2026-12-20",
+    "sources": ["e030"]}}
+
+
+@pytest.fixture
+def timeline_tools(monkeypatch):
+    """Make sure both timeline tools are on the allowlist for these tests."""
+    monkeypatch.setitem(tools.TOOL_CONTRACTS, "check_timeline", tools.CHECK_TIMELINE_CONTRACT)
+    monkeypatch.setitem(tools.TOOL_CONTRACTS, "update_timeline", tools.UPDATE_TIMELINE_CONTRACT)
+
+
+def test_pending_timeline_change_is_recorded_as_a_proposal(timeline_tools):
+    runner = CountingRunner(ok({"result": "pending", "proposal_id": "p_t1"}))
+    res = run_message(EMAIL, "user_a", ScriptedModel([TIMELINE_UPDATE, FINAL_D]),
+                      tool_runner=runner)
+
+    assert res.outcome == FINAL
+    [p] = res.state.pending_proposals
+    assert p.id == "p_t1" and p.tool == "update_timeline" and p.status == "pending"
+    assert p.action == "change_manual" and p.target_id == "t_ml_hw3"
+    assert p.message_ids == ["e030"]
+    assert p.timeline.date == "2026-12-20" and p.timeline.event_id == "t_ml_hw3"
+    step = res.trace[0]
+    assert step["write"] == "pending" and step["proposal_id"] == "p_t1"
+
+
+def test_done_timeline_write_has_no_proposal(timeline_tools):
+    create = {"kind": "tool", "name": "update_timeline", "args": {
+        **TIMELINE_UPDATE["args"], "action": "create", "event_id": None}}
+    runner = CountingRunner(ok({"result": "done"}))
+    res = run_message(EMAIL, "user_a", ScriptedModel([create, FINAL_D]), tool_runner=runner)
+
+    assert res.state.pending_proposals == []
+    assert res.trace[0]["write"] == "done"
+
+
+def test_pending_for_a_new_timeline_event_is_not_trusted(timeline_tools):
+    # creating an event never waits for the user, so "pending" here is a bad result
+    create = {"kind": "tool", "name": "update_timeline", "args": {
+        **TIMELINE_UPDATE["args"], "action": "create", "event_id": None}}
+    runner = CountingRunner(ok({"result": "pending", "proposal_id": "p_bad"}))
+    res = run_message(EMAIL, "user_a", ScriptedModel([create, FINAL_D]), tool_runner=runner)
+
+    assert res.state.pending_proposals == []
+    assert res.trace[0]["error_type"] == "invalid_tool_result"
+
+
+def test_check_timeline_observation_in_trace(timeline_tools):
+    check = {"kind": "tool", "name": "check_timeline", "args": {
+        "course": "Machine Learning", "type": "submission",
+        "date_text": "20.12.2026", "source_id": "e030"}}
+    event = {"event_id": "t_ml_hw3", "course": "Machine Learning", "type": "submission",
+             "title": "HW3", "date": "2026-12-13", "sources": ["e025"],
+             "manual": True, "updated_at": None}
+    runner = CountingRunner(ok({"events": [event], "parsed_date": "2026-12-20",
+                                "date_in_source": True}))
+    res = run_message(EMAIL, "user_a", ScriptedModel([check, FINAL_D]), tool_runner=runner)
+
+    assert res.trace[0]["observation"] == {
+        "events": ["t_ml_hw3"], "parsed_date": "2026-12-20", "date_in_source": True}

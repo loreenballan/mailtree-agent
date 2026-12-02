@@ -10,10 +10,11 @@ Lesson 1/2 rules applied here:
   all messages of the run), model failure.
 - user_id comes from the session (CLI / test), never from the model.
 
-Approvals: when update_categories returns ok + "pending" + proposal_id, the
-write was NOT done. The agent records the proposal in RunState
-(pending_proposals) and the trace, and the model goes on (usually to final).
-Only the user approves (CLI); there is no tool for the model to approve.
+Approvals: when a write tool (update_categories or update_timeline) returns
+ok + "pending" + proposal_id, the write was NOT done. The agent records the
+proposal in RunState (pending_proposals) and the trace, and the model goes
+on (usually to final). Only the user approves (CLI); there is no tool for
+the model to approve.
 
 Retries after a transient tool failure are done inside run_tool (tools.py),
 so the agent does not retry a second time:
@@ -146,8 +147,8 @@ def run_message(
             latency_ms = round((time.perf_counter() - started) * 1000)
             status = "executed"
 
-        if decision.name == "update_categories" and status == "executed":
-            result = _check_write_result(result, decision.args)
+        if decision.name in WRITE_TOOLS and status == "executed":
+            result = _check_write_result(decision.name, result, decision.args)
 
         state = apply_event(state, "tool_result",
                             {"tool": decision.name, "args": decision.args, "result": result})
@@ -155,7 +156,8 @@ def run_message(
         if proposal_id is not None:
             # Approvals flow: the write was NOT done; it waits for the user.
             # The id comes from the tool (code), never from the model.
-            state = apply_event(state, "proposal", _proposal(proposal_id, decision.args))
+            state = apply_event(state, "proposal",
+                                _proposal(decision.name, proposal_id, decision.args))
         trace.append(_record(state, status, tool=decision.name, args=decision.args,
                              result=result, latency_ms=latency_ms))
 
@@ -168,13 +170,27 @@ def run_message(
 
 
 # ---------------------------------------------------------------------------
-# Approvals flow (update_categories -> pending + proposal_id)
+# Approvals flow (write tool -> pending + proposal_id)
 # ---------------------------------------------------------------------------
+WRITE_TOOLS = ("update_categories", "update_timeline")
 _PROPOSAL_ACTION = {"propose_sub": "propose_sub", "assign": "change_manual"}
 
 
-def _check_write_result(result: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
-    """A "pending" write must carry a proposal_id from the tool and be an action
+def _can_wait(tool: str, args: dict[str, Any]) -> bool:
+    """Which write requests may wait for the user.
+
+    Categories: a new sub-category, or moving a manually placed message.
+    Timeline: only a date change of an existing event (the policy asks the
+    user when that event was edited by hand); a new event is never pending.
+    """
+    if tool == "update_timeline":
+        return args.get("action") == "update" and bool(args.get("event_id"))
+    return args.get("action") in _PROPOSAL_ACTION
+
+
+def _check_write_result(tool: str, result: dict[str, Any],
+                        args: dict[str, Any]) -> dict[str, Any]:
+    """A "pending" write must carry a proposal_id from the tool and be a request
     that can wait for approval. Anything else is not trusted."""
     if result.get("status") != "ok":
         return result
@@ -185,7 +201,7 @@ def _check_write_result(result: dict[str, Any], args: dict[str, Any]) -> dict[st
     if not isinstance(pid, str) or not pid:
         return _keep_attempts(
             err("invalid_tool_result", "pending result without a proposal_id"), result)
-    if args.get("action") not in _PROPOSAL_ACTION:
+    if not _can_wait(tool, args):
         return _keep_attempts(
             err("invalid_tool_result", f"action {args.get('action')!r} cannot be pending"),
             result)
@@ -204,13 +220,22 @@ def _error_type(result: dict[str, Any]) -> str | None:
 
 
 def _pending_id(tool: str, result: dict[str, Any]) -> str | None:
-    if tool != "update_categories" or result.get("status") != "ok":
+    if tool not in WRITE_TOOLS or result.get("status") != "ok":
         return None
     data = result.get("data") or {}
     return data.get("proposal_id") if data.get("result") == "pending" else None
 
 
-def _proposal(proposal_id: str, args: dict[str, Any]) -> dict[str, Any]:
+def _proposal(tool: str, proposal_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    if tool == "update_timeline":
+        # Stored like a category proposal so one approval flow handles both:
+        # target = the event, messages = the new sources, the change itself
+        # (new date, sources) in `timeline`.
+        change = {k: args.get(k) for k in
+                  ("action", "event_id", "course", "type", "title", "date", "sources")}
+        return {"id": proposal_id, "action": "change_manual",
+                "message_ids": list(args["sources"]), "target_id": args["event_id"],
+                "status": "pending", "tool": "update_timeline", "timeline": change}
     return {"id": proposal_id, "action": _PROPOSAL_ACTION[args["action"]],
             "message_ids": list(args["message_ids"]), "target_id": args["target_id"],
             "name": args.get("name") if args["action"] == "propose_sub" else None,
@@ -239,9 +264,9 @@ def _record(state: RunState, decision: str, **fields: Any) -> dict[str, Any]:
         if result["status"] == "error":
             record["error_type"] = result["error"]["type"]
             record["error_message"] = result["error"]["message"]
-        elif fields.get("tool") in ("search_emails", "get_categories"):
+        elif fields.get("tool") in ("search_emails", "get_categories", "check_timeline"):
             record["observation"] = _observation(fields["tool"], result.get("data") or {})
-        elif fields.get("tool") == "update_categories":
+        elif fields.get("tool") in WRITE_TOOLS:
             data = result.get("data") or {}
             record["write"] = data.get("result")          # done / pending
             if data.get("proposal_id"):
@@ -255,6 +280,10 @@ def _observation(tool: str, data: dict[str, Any]) -> dict[str, Any]:
     """Short summary of what a read tool returned (the full result is in RunState)."""
     if tool == "search_emails":
         return {"found": [e.get("id") for e in data.get("emails", [])]}
+    if tool == "check_timeline":
+        return {"events": [e.get("event_id") for e in data.get("events", [])],
+                "parsed_date": data.get("parsed_date"),
+                "date_in_source": data.get("date_in_source")}
     assigned = [a for a in data.get("assignments", []) if a.get("category_id") != "unclassified"]
     return {"categories": [c.get("id") for c in data.get("categories", [])],
             "assigned_messages": len(assigned)}
