@@ -43,6 +43,8 @@
 | 25 | Tool attempts in the trace, stop on tool failure, comment cleanup | Loreen | 01.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`; cleanup: `src/fake_tools.py`, `src/state.py`, tests, `README.md` |
 | 26 | Run budget 5 × N + 10, transient failure trace, regenerated traces | Loreen | 01–02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/state.py`, `src/agent.py`, `src/make_traces.py`, `tests/test_agent.py`, `tests/test_classification.py`, `tests/test_traces.py`, `docs/traces/`, `README.md`, `docs/milestone1.md` |
 | 27 | Timeline tool results in the agent loop and timeline integration test | Loreen | 02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`, `tests/test_timeline_flow.py` |
+| 28 | Timeline tools, permissions, approvals and retry recovery | Hadeel | 02.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `src/permissions.py`, `src/timeline_utils.py`, `tests/test_tools.py`, `tests/test_permissions.py`, `tests/test_gemini.py` |
+| 29 | CLI implementation, human approval commands and isolated demos | Hadeel | 03.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/cli.py`, `tests/test_cli.py` |
  
 ---
  
@@ -502,3 +504,78 @@
   - Checked that the pending date change does not modify the event in memory, and that after `approve_proposal` the date changes and the event stays manual.
   - Full test suite: **281 passed** after merging pull request #23 (Windows and Google Colab on the branch), **289 passed** on Windows after this change. Before each merge the assistant also ran the tests on a fresh clone of the branch. Merged through pull request #24.
 - **Known limitations:** The integration test uses fixed scripted decisions, not a real LLM; the MockModel has no timeline rules, so the generated traces do not include timeline steps.
+
+## 28. Timeline tools, permissions, approvals and retry recovery – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 02.12.2026
+- **Purpose:** Implement the remaining two Milestone 1 tools, `check_timeline` and `update_timeline`, with persistent memory, permission enforcement, human approval and safe retry recovery. Complete the registration and execution of all five tools required for the milestone.
+- **Context provided to the assistant:** Lecturer feedback, updated milestone work plan, agreed timeline contracts and permission rules, existing state models, category tools, approval functions, retry mechanism and test suite.
+- **Key prompts:**
+  - Inspect the existing repository code before suggesting changes, preserve the shared interfaces and work step by step.
+  - Implement date normalization and verify that a requested date explicitly appears in the subject or body of a source email.
+  - Implement `check_timeline` for event lookup, date parsing and source verification.
+  - Implement `update_timeline` for event creation and updates, preserving event identity and source history.
+  - Enforce mailbox isolation, prevent duplicate events and require newer supporting evidence for date changes.
+  - Protect manual timeline events with pending proposals, explicit user approval and permission revalidation before applying changes.
+  - Prevent duplicate pending proposals, repeated decisions and resubmission of rejected proposals without newer supporting evidence.
+  - Extend the existing timeout and retry mechanism to recover saved timeline events or pending proposals without repeating a completed write.
+  - Register both tools in the tool contracts, input validation models, dispatcher and Gemini function declarations.
+  - Add automated tests for successful execution, invalid input, permission denial, approval, persistence, user isolation and transient failure recovery.
+- **Integrated parts:** `src/timeline_utils.py` (date parsing and source verification); `src/tools.py` (timeline tool implementations, registration and write-state recovery); `src/permissions.py` (timeline authorization and proposal decisions); `tests/test_tools.py`, `tests/test_permissions.py`, `tests/test_gemini.py`.
+- **Fixes & checks:**
+  - Started from a synchronized baseline of **191 passed** tests.
+  - Implemented and tested `check_timeline`: **208 passed**.
+  - Added timeline permission rules and policy tests: **239 passed**.
+  - Implemented `update_timeline` and verified event creation, automatic updates, pending manual changes, duplicate proposal prevention and unchanged memory after denied requests: **252 passed**.
+  - Extended approval and rejection, including permission revalidation and rejected proposal handling: **263 passed**.
+  - Extended timeout and retry recovery, including recovery of already saved events and pending proposals, exhausted retries and uncertain memory states: **271 passed**.
+  - After permanent tool registration, removed the temporary dispatcher fixture. The first test run produced eight setup errors because some test signatures still referenced the removed fixture; removing those references resolved all errors.
+  - Verified all five registered tools, real dispatcher execution, process-based timeline writes and reading a saved event through `check_timeline`.
+  - Targeted timeline and execution routing tests: **74 passed**.
+  - Final full test suite on Windows: **281 passed**, 0 failed, including 90 new test cases.
+  - Reviewed Git staging and whitespace checks. Submitted through pull request #23, reviewed and merged by Loreen. Google Colab verification on the branch also reported **281 passed**.
+- **Known limitations:**
+  - Date evidence verification checks explicit date presence, not the complete semantic relationship between a date and an event.
+  - Source chronology uses email dates with day-level resolution. Same-day sources cannot establish a strictly newer source.
+  - Timeout recovery tests inject transient failures rather than producing actual network failures.
+  - Unexpected or partial memory changes are detected and execution stops, but automatic rollback is not implemented.
+  - Timeline tools operate on the local synthetic email dataset and JSON memory, not a live mailbox.
+  - Agent-loop integration is documented separately in entry 27.
+
+## 29. CLI implementation, human approval commands and isolated demos – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 03.12.2026
+- **Purpose:** Implement a command-line interface connecting the existing agent, tools, permission policy and persistent mailbox memory. Allow the user to inspect classification and timeline results and explicitly approve or reject pending proposals.
+- **Context provided to the assistant:** Updated project plan, synchronized repository after the timeline and agent integration merges, existing README, `src/agent.py`, `src/state.py`, `src/model.py`, `src/tools.py`, `src/permissions.py`, and the timeline integration tests.
+- **Key prompts:**
+  - Inspect the existing CLI and shared function interfaces before implementation.
+  - Build a simple command-line interface using Python's standard `argparse` module without adding dependencies.
+  - Display the category tree, assigned messages, unclassified messages, timeline events and pending proposals.
+  - Connect approval and rejection commands to the existing trusted permission functions and save the resulting mailbox memory.
+  - Support mailbox selection, configurable memory directories and agent execution with the mock or optional Gemini model.
+  - Implement a repeatable classification demo using MockModel and the real local tools in temporary memory.
+  - Add a timeline demo using emails e003 and e005 to demonstrate date verification, event creation, manual event protection, pending proposals, rejection and approval.
+  - Keep simulated approval and rejection in separate temporary memory copies so the same proposal is not processed twice in one mailbox.
+  - Test CLI commands, category and timeline display, approval and rejection, permission revalidation, repeated decisions, mailbox isolation and demo memory isolation.
+- **Integrated parts:** `src/cli.py` (command parsing, mailbox display, agent execution, proposal decisions and demos); `tests/test_cli.py` (19 automated test cases).
+- **Fixes & checks:**
+  - Synchronized `feature/tools` with `main` after the timeline and agent integration merges. Baseline: **289 passed**.
+  - The initial `src/cli.py` file was empty, so the CLI was implemented using the existing project functions rather than duplicating tool and permission logic.
+  - Verified Python compilation, the help command, mailbox display and the initial classification demo.
+  - Fixed a Python syntax error caused by an unnecessary import placed before `from __future__ import annotations`. Removed the unused import and reran compilation successfully.
+  - Classification demo using MockModel and real tools: **36 of 36 emails processed**, **142 decisions out of 190 allowed**, three main categories and four pending subcategory proposals.
+  - Timeline demo using scripted tool requests and real local tools: verified the exam date from e003, created the event for 20.01.2027 and generated a pending proposal based on e005. Simulated rejection preserved the original date, while simulated approval updated it to 25.01.2027, preserving the event ID, source history and manual flag.
+  - Initial CLI tests: **14 passed**; full test suite: **303 passed**.
+  - Added five further tests covering category proposal display, category approval, rejection, manual assignment changes and demo memory isolation.
+  - Final CLI test suite: **19 passed** in 13.55 seconds.
+  - Final full test suite on Windows: **308 passed** in 37.68 seconds, 0 failed.
+- **Known limitations:**
+  - Mailbox selection is local session selection, not an authentication system.
+  - The `--run` command processes the entire selected mailbox again; incremental message processing is not implemented.
+  - MockModel supports classification but does not contain timeline decision rules.
+  - The timeline demo uses scripted requests rather than LLM-generated decisions. Approval and rejection in the demo are simulated user decisions; the actual CLI commands require explicit user input.
+  - Direct manual editing of timeline events is not exposed as a separate CLI command.
+  - The optional Gemini adapter is available through the CLI, but the new CLI tests and demos were executed without a real LLM or API key.
+  - Clean Colab verification and peer review are pending for the CLI pull request.
