@@ -16,6 +16,10 @@ funds and advertisers arrive one by one. The agent decides, message by message,
 which tools to call and what to do next.
 
 Why an agent and not a single prompt:
+- **Each step depends on the previous result:** the model reads what a tool
+  returned (e.g. how many similar messages `search_emails` found, or whether a
+  write was allowed, pending or denied) and only then decides the next action,
+  so the path cannot be fixed in one prompt in advance.
 - A category opens only after **3 different messages** share a topic, so the
   agent needs **memory across messages**.
 - The model chooses which checks to run (similar messages, current tree), so the
@@ -32,9 +36,9 @@ Why an agent and not a single prompt:
   approval. Changing a manual assignment needs user approval.
 - Message content is data, never an instruction to the agent.
 
-Milestone 1 covers classification (cases 1–13) and timeline management.
-Timeline state models and tool contracts are prepared; timeline execution
-and authorization are still in development.
+Milestone 1 covers classification (cases 1–13) and timeline management
+(cases 14–16). All five tools are implemented, registered and tested.
+The expected decision for each case is in `data/labels.json`.
 
 ## 2. Repository layout
 
@@ -42,15 +46,17 @@ and authorization are still in development.
 mailtree-agent/
 ├── src/
 │   ├── state.py         # RunState, MailboxMemory, apply_event, load/save memory, context building
-│   ├── tools.py         # tool contracts + run_tool (search_emails, get_categories, update_categories)
-│   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY
+│   ├── tools.py         # tool contracts + run_tool (search_emails, get_categories, update_categories,
+│   │                    #   check_timeline, update_timeline)
+│   ├── timeline_utils.py  # date parsing + date evidence in the source email
+│   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY; approve/reject proposals
 │   ├── model.py         # decision format, MockModel (default), get_model()
 │   ├── gemini_model.py  # Gemini adapter (optional, needs a key)
 │   ├── agent.py         # agent loop, approvals (pending), stop conditions, traces
 │   ├── compare_context.py  # full vs reduced context comparison (section 11)
 │   ├── make_traces.py   # writes docs/traces/ (python -m src.make_traces)
 │   ├── fake_tools.py    # MOCK write tool (fast test double; demo + traces use run_tool)
-│   └── cli.py           # terminal interface (tree, pending proposals, approve/reject)
+│   └── cli.py           # terminal interface (tree, timeline, pending proposals, approve/reject, demo)
 ├── tests/               # pytest tests per module
 ├── data/
 │   ├── emails.json      # 40 synthetic emails (e001–e040)
@@ -91,8 +97,8 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 190 | 26.73s |
-| Google Colab (earlier revision) | 164 | 16.30s |
+| Windows | 313 | 48.20s |
+| Google Colab | 313 | 27.36s |
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short
@@ -120,7 +126,7 @@ timeouts rather than waiting for the full production timeout.
   - Model: `gemini-3.5-flash-lite` by default; change with env `GEMINI_MODEL`.
     Tried in Colab on 30.11.2026 (free tier): `gemini-3.5-flash-lite` answered;
     `gemini-3.8-flash` returned HTTP 503 (overloaded) and read timeouts.
-  - Free tier only; temperature = 0; function calling with the 3 tool
+  - Free tier only; temperature = 0; function calling with the 5 tool
     contracts (+ `final_answer`, `ask_clarification`).
   - Context: `build_context(..., "notes")` (section 11).
   - Standard library HTTP (`urllib`), so no extra package is needed.
@@ -130,36 +136,35 @@ timeouts rather than waiting for the full production timeout.
 
 | Tool | Type | Purpose | Tool-specific errors |
 |---|---|---|---|
-| `search_emails` | read | Find similar messages / same thread / category location (≤ 10 results) | `data_error` |
-| `get_categories` | read | Current tree + assignments | `not_found`, `data_error` |
-| `update_categories` | write | Open main / propose sub / assign | `permission_denied`, `data_error`, `state_check_failed` |
+| `search_emails` | read | Find similar messages, messages in the same thread or category (≤ 10 results) | `data_error`, `not_found` |
+| `get_categories` | read | Read the current category tree and assignments | `not_found`, `data_error` |
+| `update_categories` | write | Open a main category, propose a subcategory or assign messages | `permission_denied`, `data_error`, `state_check_failed` |
+| `check_timeline` | read | Find timeline events, normalize dates and verify date evidence in source emails | `date_not_parsed`, `not_found`, `data_error` |
+| `update_timeline` | write | Create or update submission deadlines and exam dates | `permission_denied`, `not_found`, `data_error`, `state_check_failed` |
 
-Common dispatcher errors: `unknown_tool`, `invalid_input`, `timeout`,
-and `tool_failed`.
+Common dispatcher errors: `unknown_tool`, `invalid_input`, `timeout` and `tool_failed`.
 
-Each tool has a name, description, input schema and output schema.
-Arguments are validated using Pydantic before execution. Extra fields
-are rejected, and `user_id` comes from the session, never from the model.
+All five tools are implemented and registered in the central dispatcher and available through function calling. Each tool has a name, description, input schema and output schema.
 
-Result format:
+Arguments are validated using Pydantic before execution. Extra fields are rejected, and `user_id` comes from the session, never from the model.
 
-```json
+Result format (schematic examples):
+
+```text
 {"status": "ok", "data": {...}, "attempts": [...]}
 {"status": "error", "error": {"type": "...", "message": "...", "retryable": false}, "attempts": [...]}
 ```
 
 - **Timeout:** 10 seconds of result waiting per attempt.
-- **Retry:** at most one additional attempt for transient failures, handled inside `run_tool` without additional model decisions.
-- **Permanent errors:** invalid input, permission denial, unknown tools and other non-retryable errors stop immediately.
-- **Write recovery:** saved memory is checked before another write attempt. Already applied updates and existing pending proposals are recovered without repeating the write.
-- **Uncertain state:** stop without retrying if persistent memory cannot be verified.
-- **Attempts:** each execution attempt and write-state check is recorded in order.
+- **Retry:** At most one additional attempt for transient failures, handled inside `run_tool` without additional model decisions.
+- **Permanent errors:** Invalid input, permission denial, unknown tools and other non-retryable errors stop immediately.
+- **Write recovery:** Persistent memory is checked before another write attempt. Already applied category or timeline updates and matching pending proposals are recovered without repeating the write.
+- **Uncertain state:** Execution stops without retrying when persistent memory cannot be verified.
+- **Attempts:** Each execution attempt and write-state check is recorded in order and included in the agent trace.
 
-Read-only tools use threads; write tools use separate processes that can
-be terminated before checking saved memory.
+Read-only tools use threads; write tools use separate processes that can be terminated before checking saved memory.
 
-The `check_timeline` and `update_timeline` contracts are prepared but
-not registered until implementation and authorization are complete.
+Timeline events are identified by course, event type and title. Dates are stored in ISO format (`YYYY-MM-DD`), and event updates preserve the event ID and source history.
 
 Full details: [docs/milestone1.md §4](docs/milestone1.md#4-tools-validation-and-permissions).
 
@@ -169,36 +174,141 @@ Every write passes `authorize()` before changing persistent memory.
 
 | Operation | Decision |
 |---|---|
-| Open main category with sufficient distinct evidence and available capacity | `ALLOW` |
+| Open a main category with at least three distinct supporting emails and available capacity | `ALLOW` |
 | Assign emails to an existing category without changing a manual choice | `ALLOW` |
-| Create a sub-category | `NEEDS_APPROVAL` |
-| Change a manual assignment | `NEEDS_APPROVAL` |
-| Violate category limits, ownership or structural rules | `DENY` |
+| Create a subcategory | `NEEDS_APPROVAL` |
+| Change a manual category assignment | `NEEDS_APPROVAL` |
+| Create a timeline event with valid source evidence | `ALLOW` |
+| Update an automatic timeline event with newer supporting evidence | `ALLOW` |
+| Update a manually controlled timeline event with valid newer evidence | `NEEDS_APPROVAL` |
+| Violate category limits, ownership, source evidence or structural rules | `DENY` |
+
+Timeline sources must belong to the current mailbox, and the requested date must explicitly appear in at least one source email. Duplicate events, unchanged dates and updates without newer supporting evidence are denied.
 
 **Approval flow:**
+
 1. The tool saves a pending proposal and returns its `proposal_id`.
 2. The requested change is not applied until the user approves it.
 3. Trusted approval code revalidates the request against current memory.
 4. Approval applies the change and records `approval_id` and `decided_at`.
 5. Rejection records `decided_at` without applying the requested change.
 
-Processed proposals cannot be executed again using the updated memory.
-Approval and rejection are not exposed as model tools.
+Processed proposals cannot be executed again using the updated memory. Approval and rejection are not exposed as model tools.
 
-Pending sub-category proposals are reused by parent category and
-normalized name, preserving their original message IDs. Manual assignment
-proposals also require matching message IDs.
+Pending subcategory proposals are reused by parent category and normalized name, preserving their original message IDs. Manual assignment proposals also require matching message IDs.
 
-Category and timeline proposals are distinguished by their `tool` field.
+Matching pending timeline proposals are reused for the same event, requested date and source IDs. A rejected timeline proposal requires newer supporting evidence before it can be proposed again.
 
-Timeline authorization and approval execution are still in development.
+Approved changes preserve manual protection. Category and timeline proposals are distinguished by their `tool` field.
+
+User decisions are applied through the CLI and saved to the corresponding user's JSON memory.
 
 ## 9. CLI usage
 
-<!-- TODO (Hadeel): command, approve/reject usage, sample output -->
+The command-line interface uses Python's built-in `argparse` module and connects directly to the agent, tools, permission policy and persistent memory.
+
+### Available commands
+
+```bash
+# Display available commands
+python -m src.cli --help
+
+# Run the isolated demonstration
+python -m src.cli --demo
+
+# Run the agent on a mailbox
+python -m src.cli --user user_a --run
+
+# Run with the optional Gemini adapter
+python -m src.cli --user user_a --model gemini --run
+
+# Display the category tree
+python -m src.cli --user user_a --tree
+
+# Display timeline events
+python -m src.cli --user user_a --timeline
+
+# Display pending proposals
+python -m src.cli --user user_a --pending
+
+# Display the complete mailbox state
+python -m src.cli --user user_a --show
+```
+
+The default mailbox is `user_a`, and the default model is `mock`. Persistent memory is stored in `data/runtime/` unless a different directory is selected using `--data-dir`.
+
+### User approval and rejection
+
+Run the agent and inspect the pending proposals using the same mailbox and memory directory.
+
+```bash
+python -m src.cli --user user_a --pending
+```
+
+Copy a pending proposal ID and replace `PROPOSAL_ID` in one of the following commands:
+
+```bash
+python -m src.cli --user user_a --approve PROPOSAL_ID
+python -m src.cli --user user_a --reject PROPOSAL_ID
+```
+
+Both category and timeline proposals are supported. Approval revalidates permissions before applying the change. Rejection preserves the original assignment or event. The resulting decision is saved to persistent memory.
+
+### Demo
 
 ```bash
 python -m src.cli --demo
+```
+
+The demo uses temporary memory and does not modify persistent mailbox data. It runs two scenarios for the default mailbox:
+
+- **Classification:** MockModel processes the mailbox using the real local tools.
+- **Timeline:** Scripted tool requests demonstrate date verification, event creation, manual event protection, pending proposals and simulated user decisions.
+
+The classification demo processed all 36 emails using 142 out of 190 allowed decisions, creating three main categories (plus the fixed ״פרסומות״) and four pending subcategory proposals.
+
+Example output:
+
+```text
+Processed: 36/36
+Total decisions: 142
+```
+
+The timeline demo creates an exam event from email `e003`. A newer email, `e005`, requests a change from 20.01.2027 to 25.01.2027. Because the event is marked as manual, the change requires approval.
+
+Selected output, with generated identifiers omitted:
+
+```text
+=== PENDING PROPOSALS ===
+
+Tool: update_timeline
+Course: מבני נתונים
+Event: Final exam
+Type: exam
+Current date: 2027-01-20
+Proposed date: 2027-01-25
+Sources: e005
+```
+
+After simulated rejection:
+
+```text
+2027-01-20 | EXAM | מבני נתונים | Final exam [manual]
+  Sources: e003
+```
+
+After simulated approval:
+
+```text
+2027-01-25 | EXAM | מבני נתונים | Final exam [manual]
+  Sources: e003, e005
+```
+
+Rejection and approval are demonstrated using separate temporary memory copies. The timeline requests and user decisions in the demo are scripted; the tools, permission checks and memory operations are real.
+
+```text
+Demo completed.
+Persistent mailbox memory was not modified.
 ```
 
 ## 10. State & memory
@@ -281,11 +391,11 @@ change between runs and model versions.
 
 ## 12. Known limitations
 
-<!-- First version (Loreen, 30.11). TODO (Hadeel, 02.12): tool / CLI limitations; TODO (both, 02.12): final check. -->
-
 - **Mock model:** the topic comes from fixed subject keywords – a deterministic
   stand-in for the real model, so tests and traces are repeatable. Gemini is
-  used only when a key is set.
+  used only when a key is set. MockModel has no timeline decision rules:
+  timeline integration is tested with ScriptedModel, and the CLI timeline demo
+  uses scripted tool requests.
 - **Gemini** is optional and tested only with a fake transport in `pytest`.
   One Colab try (30.11.2026, `gemini-3.5-flash-lite`, first 3 `user_a` emails,
   empty memory) gave the same final decisions as the mock (all stay in
@@ -301,7 +411,22 @@ change between runs and model versions.
   have not arrived yet in a run; the model counts only emails in its notes.
 - **Re-offer after rejection:** a rejected proposal may come back once there are
   3 distinct emails not used in it; "arrived after the rejection" is not checked
-  (fixed dates in the mock emails).
+  (fixed dates in the mock emails). A rejected timeline proposal needs newer
+  supporting date evidence.
+- **Timeline evidence:** the permission gate verifies explicit date presence in
+  the source subject or body, but does not establish the full semantic
+  relationship between the date and the event.
+- **Source chronology:** timeline updates use email dates with day-level
+  resolution. Same-day sources cannot establish strictly newer evidence.
+- **Write recovery:** unexpected or partial memory changes are detected and
+  further execution stops, but automatic rollback is not implemented.
+- **CLI:** mailbox selection is local session selection, not an authentication
+  system. The `--run` command processes the selected mailbox again rather than
+  tracking newly arrived messages. Direct manual timeline editing is not exposed
+  as a separate CLI command.
+- **Evaluation cases:** `data/labels.json` holds the expected decision for all
+  16 cases. Cases 15–16 (timeline: no date, out of scope) have no automated
+  agent test yet, because MockModel has no timeline rules.
 - **Context comparison** (section 11) is answered by a deterministic mock that
   reads the context text; one Gemini run gave the same answers.
 - **Memory** is one JSON file per user with no locking: one process at a time.
@@ -316,9 +441,10 @@ change between runs and model versions.
   `docs/traces/`). Reads run in a thread and are much faster.
 - **Write termination:** tested before a delayed save, not during the
   atomic save operation itself.
-- **Scope:** classification is implemented (cases 1–13). Timeline state
-  models, contracts and validation are prepared; timeline execution,
-  authorization and integration tests are still in development.
+- **Scope:** classification and timeline tools are implemented, including
+  permission enforcement, approval handling, persistent memory and agent
+  integration. Timeline decisions are not included in the default
+  classification MockModel.
 
 ## 13. Documentation
 
