@@ -97,8 +97,8 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 315 | 38.41s |
-| Google Colab | 315 | 36.73s |
+| Windows | 324 | 40.62s |
+| Google Colab | 324 | 31.70s |
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short
@@ -136,7 +136,7 @@ timeouts rather than waiting for the full production timeout.
 
 | Tool | Type | Purpose | Tool-specific errors |
 |---|---|---|---|
-| `search_emails` | read | Find similar messages, messages in the same thread or category (≤ 10 results) | `data_error`, `not_found` |
+| `search_emails` | read | Find similar messages, messages in the same thread or category (≤ 10 results, only emails that have already arrived) | `data_error`, `not_found` |
 | `get_categories` | read | Read the current category tree and assignments | `not_found`, `data_error` |
 | `update_categories` | write | Open a main category, propose a subcategory or assign messages | `permission_denied`, `data_error`, `state_check_failed` |
 | `check_timeline` | read | Find timeline events, normalize dates and verify date evidence in source emails | `date_not_parsed`, `not_found`, `data_error` |
@@ -183,7 +183,7 @@ Every write passes `authorize()` before changing persistent memory.
 | Update a manually controlled timeline event with valid newer evidence | `NEEDS_APPROVAL` |
 | Violate category limits, ownership, source evidence or structural rules | `DENY` |
 
-Timeline sources must belong to the current mailbox, and the requested date must explicitly appear in at least one source email. Duplicate events, unchanged dates and updates without newer supporting evidence are denied.
+Every email cited by a write must belong to the current mailbox and must have already arrived at the current message (emails arrive in date order); otherwise the write is denied. Timeline sources must also contain the requested date explicitly in at least one source email. Duplicate events, unchanged dates and updates without newer supporting evidence are denied.
 
 **Approval flow:**
 
@@ -407,15 +407,16 @@ change between runs and model versions.
   request limits, and `gemini-3.8-flash` was overloaded (HTTP 503, timeouts).
   When the model fails, the agent stops that message with `model_error` in the
   trace and continues with the next one.
-- **Emails not yet arrived:** `search_emails` and the permission gate check the
-  mailbox, but not whether an email has already arrived in the current run, so a
-  real model could use a future email as evidence. MockModel counts only emails in
-  its notes (already arrived), so the traces are not affected. Recording arrived
-  emails in memory is planned for Milestone 2.
+- **Arrival position:** an email has arrived when it comes before or at the
+  current message in date order (file order for the same date). This fits the
+  synthetic dataset, which has fixed dates and is processed in this order; a real
+  mailbox would need recorded arrival times (Milestone 2). An email that is not in
+  the dataset (a test fixture) has no position and is not restricted.
 - **Re-offer after rejection:** a rejected proposal may come back once there are
-  3 distinct emails not used in it; "arrived after the rejection" is not checked
-  (fixed dates in the mock emails). A rejected timeline proposal needs newer
-  supporting date evidence.
+  3 distinct emails not used in it; "arrived after the rejection" is not checked,
+  because the user rejects later in the CLI and memory does not record which
+  emails had arrived at that moment (planned for Milestone 2). A rejected
+  timeline proposal needs newer supporting date evidence.
 - **Timeline evidence:** the permission gate verifies explicit date presence in
   the source subject or body, but does not establish the full semantic
   relationship between the date and the event.
@@ -428,8 +429,9 @@ change between runs and model versions.
   tracking newly arrived messages. Direct manual timeline editing is not exposed
   as a separate CLI command.
 - **Evaluation cases:** `data/labels.json` holds the expected decision for all
-  16 cases. Cases 15–16 (timeline: no date, out of scope) have no automated
-  agent test yet, because MockModel has no timeline rules.
+  16 cases. Cases 15–16 (timeline: no date, out of scope) are tested with
+  ScriptedModel: the tests show that no event can be saved, but the decision
+  itself is scripted, because MockModel has no timeline rules.
 - **Context comparison** (section 11) is answered by a deterministic mock that
   reads the context text; one Gemini run gave the same answers.
 - **Memory** is one JSON file per user with no locking: one process at a time.

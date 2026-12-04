@@ -10,7 +10,7 @@ Injected faults: 1st `get_categories` call times out once; 1st `update_categorie
 | 2 | e030 | 6 | final: e030: topic מזכירות has 1/3 distinct messages; stays in unclassified |
 | 3 | e022 | 3 | final: e022: topic מלגות has 2/3 distinct messages; stays in unclassified |
 | 4 | e023 | 2 | final: e023: duplicate of e021; not counted, stays in unclassified |
-| 5 | e024 | 5 | final: e024: assigned to מלגות (c_15eb3c6871464a2db0bf090b856e4b73), no sub-category |
+| 5 | e024 | 5 | final: e024: assigned to מלגות (c_256b78336b9b40e99438973bbd0558a9), no sub-category |
 | 6 | e026 | 2 | stopped: tool_failed |
 | 7 | e028 | 3 | final: e028: assigned to ads |
 | 8 | e031 | 6 | final: e031: topic מזכירות has 2/3 distinct messages; stays in unclassified |

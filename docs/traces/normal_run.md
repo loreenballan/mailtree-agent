@@ -10,49 +10,49 @@ Messages: 36 of 36 · decisions: 142 (run budget 5 × 36 + 10 = 190) · stopped:
 | 2 | e030 | 6 | get_categories → search_emails → search_emails → search_emails → search_emails | final: e030: topic מזכירות has 1/3 distinct messages; stays in unclassified |  |
 | 3 | e022 | 3 | get_categories → search_emails | final: e022: topic מלגות has 2/3 distinct messages; stays in unclassified |  |
 | 4 | e023 | 2 | get_categories | final: e023: duplicate of e021; not counted, stays in unclassified |  |
-| 5 | e024 | 5 | get_categories → search_emails → update_categories → get_categories | final: e024: assigned to מלגות (c_7e9812a164a74e33b190e3666038ec20), no sub-category |  |
+| 5 | e024 | 5 | get_categories → search_emails → update_categories → get_categories | final: e024: assigned to מלגות (c_10958d85a9724287afd9274aea41d025), no sub-category |  |
 | 6 | e026 | 3 | get_categories → update_categories | final: e026: assigned to ads |  |
 | 7 | e028 | 3 | get_categories → update_categories | final: e028: assigned to ads |  |
 | 8 | e031 | 6 | get_categories → search_emails → search_emails → search_emails → search_emails | final: e031: topic מזכירות has 2/3 distinct messages; stays in unclassified |  |
-| 9 | e025 | 4 | get_categories → search_emails → update_categories | final: e025: assigned to מלגות (c_7e9812a164a74e33b190e3666038ec20), no sub-category |  |
+| 9 | e025 | 4 | get_categories → search_emails → update_categories | final: e025: assigned to מלגות (c_10958d85a9724287afd9274aea41d025), no sub-category |  |
 | 10 | e027 | 3 | get_categories → update_categories | final: e027: assigned to ads |  |
 | 11 | e029 | 3 | get_categories → update_categories | final: e029: assigned to ads |  |
 | 12 | e001 | 3 | get_categories → search_emails | final: e001: topic מבני נתונים has 1/3 distinct messages; stays in unclassified |  |
 | 13 | e006 | 3 | get_categories → search_emails | final: e006: topic סוכני AI has 1/3 distinct messages; stays in unclassified |  |
 | 14 | e011 | 3 | get_categories → search_emails | final: e011: topic בסיסי נתונים has 1/3 distinct messages; stays in unclassified |  |
-| 15 | e032 | 8 | get_categories → search_emails → search_emails → search_emails → search_emails → update_categories → get_categories | final: e032: assigned to מזכירות (c_bb7c904a4fad47bab92e2193aed707b2), no sub-category |  |
+| 15 | e032 | 8 | get_categories → search_emails → search_emails → search_emails → search_emails → update_categories → get_categories | final: e032: assigned to מזכירות (c_ebdcdd35503a439491319d825131f4aa), no sub-category |  |
 | 16 | e002 | 3 | get_categories → search_emails | final: e002: topic מבני נתונים has 2/3 distinct messages; stays in unclassified |  |
 | 17 | e007 | 3 | get_categories → search_emails | final: e007: topic סוכני AI has 2/3 distinct messages; stays in unclassified |  |
 | 18 | e014 | 3 | get_categories → search_emails | final: e014: topic תכנות מונחה עצמים has 1/3 distinct messages; stays in unclassified |  |
 | 19 | e033 | 2 | get_categories | clarify: e033 fits קורסים and מלגות equally. Which category should it go to? |  |
-| 20 | e003 | 6 | get_categories → search_emails → update_categories → get_categories → update_categories | final: e003: propose_sub waits for user approval (proposal p_0e3c8f4d2acd4695b10992f248c28478) | p_0e3c8f4d2acd4695b10992f248c28478 |
-| 21 | e012 | 4 | get_categories → search_emails → update_categories | final: e012: assigned to קורסים (c_4430729f31184185a7c08d35db69ac2e), no sub-category |  |
-| 22 | e034 | 4 | get_categories → search_emails → update_categories | final: e034: assigned to מלגות (c_7e9812a164a74e33b190e3666038ec20), no sub-category |  |
-| 23 | e004 | 5 | get_categories → search_emails → update_categories → update_categories | final: e004: propose_sub waits for user approval (proposal p_0e3c8f4d2acd4695b10992f248c28478) | p_0e3c8f4d2acd4695b10992f248c28478 |
-| 24 | e008 | 5 | get_categories → search_emails → update_categories → update_categories | final: e008: propose_sub waits for user approval (proposal p_e241a475cba54a50b6f41c2ef4457e4b) | p_e241a475cba54a50b6f41c2ef4457e4b |
-| 25 | e035 | 4 | get_categories → search_emails → update_categories | final: e035: assigned to מלגות (c_7e9812a164a74e33b190e3666038ec20), no sub-category |  |
-| 26 | e010 | 5 | get_categories → search_emails → update_categories → update_categories | final: e010: propose_sub waits for user approval (proposal p_e241a475cba54a50b6f41c2ef4457e4b) | p_e241a475cba54a50b6f41c2ef4457e4b |
-| 27 | e013 | 5 | get_categories → search_emails → update_categories → update_categories | final: e013: propose_sub waits for user approval (proposal p_53062f6cc3fb43a1a71381d0473fb88a) | p_53062f6cc3fb43a1a71381d0473fb88a |
+| 20 | e003 | 6 | get_categories → search_emails → update_categories → get_categories → update_categories | final: e003: propose_sub waits for user approval (proposal p_521f81a06b394287ade005ceef01d673) | p_521f81a06b394287ade005ceef01d673 |
+| 21 | e012 | 4 | get_categories → search_emails → update_categories | final: e012: assigned to קורסים (c_7319f8c554fa4be58984611637755812), no sub-category |  |
+| 22 | e034 | 4 | get_categories → search_emails → update_categories | final: e034: assigned to מלגות (c_10958d85a9724287afd9274aea41d025), no sub-category |  |
+| 23 | e004 | 5 | get_categories → search_emails → update_categories → update_categories | final: e004: propose_sub waits for user approval (proposal p_521f81a06b394287ade005ceef01d673) | p_521f81a06b394287ade005ceef01d673 |
+| 24 | e008 | 5 | get_categories → search_emails → update_categories → update_categories | final: e008: propose_sub waits for user approval (proposal p_87617e8578af4bf9aceaa235a76f26b9) | p_87617e8578af4bf9aceaa235a76f26b9 |
+| 25 | e035 | 4 | get_categories → search_emails → update_categories | final: e035: assigned to מלגות (c_10958d85a9724287afd9274aea41d025), no sub-category |  |
+| 26 | e010 | 5 | get_categories → search_emails → update_categories → update_categories | final: e010: propose_sub waits for user approval (proposal p_87617e8578af4bf9aceaa235a76f26b9) | p_87617e8578af4bf9aceaa235a76f26b9 |
+| 27 | e013 | 5 | get_categories → search_emails → update_categories → update_categories | final: e013: propose_sub waits for user approval (proposal p_9637f6f548f24e30ada95ab97bbbe670) | p_9637f6f548f24e30ada95ab97bbbe670 |
 | 28 | e036 | 3 | get_categories → update_categories | final: e036: assigned to ads |  |
-| 29 | e005 | 3 | get_categories → update_categories | final: e005: assigned to c_4430729f31184185a7c08d35db69ac2e (same thread as e003) |  |
-| 30 | e015 | 4 | get_categories → search_emails → update_categories | final: e015: assigned to קורסים (c_4430729f31184185a7c08d35db69ac2e), no sub-category |  |
-| 31 | e016 | 5 | get_categories → search_emails → update_categories → update_categories | final: e016: propose_sub waits for user approval (proposal p_4e3a5283e490430ebbe1034680ddfeb9) | p_4e3a5283e490430ebbe1034680ddfeb9 |
-| 32 | e017 | 5 | get_categories → search_emails → update_categories → update_categories | final: e017: propose_sub waits for user approval (proposal p_0e3c8f4d2acd4695b10992f248c28478) | p_0e3c8f4d2acd4695b10992f248c28478 |
-| 33 | e009 | 3 | get_categories → update_categories | final: e009: assigned to c_4430729f31184185a7c08d35db69ac2e (same thread as e007) |  |
-| 34 | e018 | 5 | get_categories → search_emails → update_categories → update_categories | final: e018: propose_sub waits for user approval (proposal p_e241a475cba54a50b6f41c2ef4457e4b) | p_e241a475cba54a50b6f41c2ef4457e4b |
+| 29 | e005 | 3 | get_categories → update_categories | final: e005: assigned to c_7319f8c554fa4be58984611637755812 (same thread as e003) |  |
+| 30 | e015 | 4 | get_categories → search_emails → update_categories | final: e015: assigned to קורסים (c_7319f8c554fa4be58984611637755812), no sub-category |  |
+| 31 | e016 | 5 | get_categories → search_emails → update_categories → update_categories | final: e016: propose_sub waits for user approval (proposal p_8179133484694dab81e1155959482184) | p_8179133484694dab81e1155959482184 |
+| 32 | e017 | 5 | get_categories → search_emails → update_categories → update_categories | final: e017: propose_sub waits for user approval (proposal p_521f81a06b394287ade005ceef01d673) | p_521f81a06b394287ade005ceef01d673 |
+| 33 | e009 | 3 | get_categories → update_categories | final: e009: assigned to c_7319f8c554fa4be58984611637755812 (same thread as e007) |  |
+| 34 | e018 | 5 | get_categories → search_emails → update_categories → update_categories | final: e018: propose_sub waits for user approval (proposal p_87617e8578af4bf9aceaa235a76f26b9) | p_87617e8578af4bf9aceaa235a76f26b9 |
 | 35 | e019 | 2 | get_categories | final: e019: no topic found (missing information); stays in unclassified |  |
-| 36 | e020 | 5 | get_categories → search_emails → update_categories → update_categories | final: e020: propose_sub waits for user approval (proposal p_53062f6cc3fb43a1a71381d0473fb88a) | p_53062f6cc3fb43a1a71381d0473fb88a |
+| 36 | e020 | 5 | get_categories → search_emails → update_categories → update_categories | final: e020: propose_sub waits for user approval (proposal p_9637f6f548f24e30ada95ab97bbbe670) | p_9637f6f548f24e30ada95ab97bbbe670 |
 
 Final tree:
 
 - `ads` פרסומות – 5 messages
-- `c_7e9812a164a74e33b190e3666038ec20` מלגות – 6 messages
-- `c_bb7c904a4fad47bab92e2193aed707b2` מזכירות – 3 messages
-- `c_4430729f31184185a7c08d35db69ac2e` קורסים – 19 messages
+- `c_10958d85a9724287afd9274aea41d025` מלגות – 6 messages
+- `c_ebdcdd35503a439491319d825131f4aa` מזכירות – 3 messages
+- `c_7319f8c554fa4be58984611637755812` קורסים – 19 messages
 
 Pending proposals (waiting for the user):
 
-- `p_0e3c8f4d2acd4695b10992f248c28478` propose_sub “מבני נתונים” under קורסים – e001, e002, e003
-- `p_e241a475cba54a50b6f41c2ef4457e4b` propose_sub “סוכני AI” under קורסים – e006, e007, e008
-- `p_53062f6cc3fb43a1a71381d0473fb88a` propose_sub “בסיסי נתונים” under קורסים – e011, e012, e013
-- `p_4e3a5283e490430ebbe1034680ddfeb9` propose_sub “תכנות מונחה עצמים” under קורסים – e014, e015, e016
+- `p_521f81a06b394287ade005ceef01d673` propose_sub “מבני נתונים” under קורסים – e001, e002, e003
+- `p_87617e8578af4bf9aceaa235a76f26b9` propose_sub “סוכני AI” under קורסים – e006, e007, e008
+- `p_9637f6f548f24e30ada95ab97bbbe670` propose_sub “בסיסי נתונים” under קורסים – e011, e012, e013
+- `p_8179133484694dab81e1155959482184` propose_sub “תכנות מונחה עצמים” under קורסים – e014, e015, e016

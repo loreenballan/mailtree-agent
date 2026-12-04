@@ -258,7 +258,7 @@ TIMEOUT = {"attempt": 1, "status": "error", "code": "timeout", "transient": True
 OPEN_MAIN = {"kind": "tool", "name": "update_categories", "args": {
     "action": "open_main", "message_ids": ["e001", "e002", "e003"],
     "name": "Courses", "target_id": None}}
-EMAIL_A = {**EMAIL, "id": "e001"}
+EMAIL_A = {**EMAIL, "id": "e003"}  # e001-e003 have all arrived when e003 is processed
 
 
 def _real_runner(tmp_path):

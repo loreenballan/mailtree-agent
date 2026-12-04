@@ -125,3 +125,38 @@ def test_date_not_in_source_is_denied_and_nothing_saved(tmp_path, emails):
     assert "does not appear" in write["error_message"]
     assert res.outcome == FINAL                         # a denial does not stop the run
     assert load_memory("user_a", tmp_path).timeline == []
+
+
+def test_case_15_exam_without_date_adds_no_event(tmp_path, emails):
+    # e004 talks about the exam material but gives no date. Even if the model
+    # guesses a date, the gate denies it; the user gets a report, no event.
+    report = "e004: exam detected, no date in the email; no event added"
+    model = ScriptedModel([
+        {"kind": "tool", "name": "check_timeline", "args": {
+            "course": COURSE, "type": "exam", "title": TITLE, "source_id": "e004"}},
+        _write("create", "2027-01-20", ["e004"]),
+        {"kind": "final", "answer": report}])
+    res = run_message(emails["e004"], "user_a", model, tool_runner=_real_runner(tmp_path))
+
+    assert res.trace[0]["observation"] == {"events": [], "parsed_date": None,
+                                           "date_in_source": None}
+    write = res.trace[1]
+    assert write["status"] == "error" and write["error_type"] == "permission_denied"
+    assert res.outcome == FINAL and res.text == report
+    assert load_memory("user_a", tmp_path).timeline == []
+
+
+def test_case_16_invitation_is_not_added_to_the_timeline(tmp_path):
+    # e038 (user_b) is an invitation to a ceremony: not a submission or exam.
+    email = next(e for e in load_emails("user_b") if e["id"] == "e038")
+    model = ScriptedModel([
+        {"kind": "tool", "name": "update_timeline", "args": {
+            "action": "create", "course": "מדעי המחשב", "type": "meeting",
+            "title": "Graduation ceremony", "date": "2027-01-10", "sources": ["e038"]}},
+        {"kind": "final", "answer": "e038: invitation, out of scope; not added"}])
+    res = run_message(email, "user_b", model, tool_runner=_real_runner(tmp_path))
+
+    write = res.trace[0]
+    assert write["status"] == "error" and write["error_type"] == "invalid_input"
+    assert res.outcome == FINAL
+    assert load_memory("user_b", tmp_path).timeline == []
