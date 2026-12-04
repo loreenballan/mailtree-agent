@@ -8,7 +8,7 @@ counted as a 3rd distinct message, otherwise a main category opens too early.
 The same question is answered once per context strategy (full / last_n /
 notes). The answerer is a deterministic MOCK: it reads ONLY the context text,
 so it can answer correctly only if the needed information reached the context.
-A real Gemini run can be added later with the same contexts (TODO 01.12).
+A real Gemini run of the same question is in the demo notebook (cell 5b).
 
 Run:  python -m src.compare_context
 """
