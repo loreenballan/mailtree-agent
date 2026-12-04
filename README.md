@@ -97,8 +97,8 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 313 | 48.20s |
-| Google Colab | 313 | 27.36s |
+| Windows | 315 | 38.41s |
+| Google Colab | 315 | 36.73s |
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short
@@ -407,8 +407,11 @@ change between runs and model versions.
   request limits, and `gemini-3.8-flash` was overloaded (HTTP 503, timeouts).
   When the model fails, the agent stops that message with `model_error` in the
   trace and continues with the next one.
-- **Mock dataset:** `search_emails` searches all 40 emails, including emails that
-  have not arrived yet in a run; the model counts only emails in its notes.
+- **Emails not yet arrived:** `search_emails` and the permission gate check the
+  mailbox, but not whether an email has already arrived in the current run, so a
+  real model could use a future email as evidence. MockModel counts only emails in
+  its notes (already arrived), so the traces are not affected. Recording arrived
+  emails in memory is planned for Milestone 2.
 - **Re-offer after rejection:** a rejected proposal may come back once there are
   3 distinct emails not used in it; "arrived after the rejection" is not checked
   (fixed dates in the mock emails). A rejected timeline proposal needs newer
