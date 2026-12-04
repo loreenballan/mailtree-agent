@@ -390,9 +390,11 @@ code, as in the proposal.
   with ScriptedModel, and the CLI timeline demo uses scripted requests.
 - **Cases 15–16** are tested with ScriptedModel: the tests prove that no event can be
   saved, but the decision itself is scripted (section 5.3).
-- **Arrival position** comes from the email date and file order of the dataset. An
-  email that is not in the dataset (a test fixture) has no position and is not
-  restricted.
+- **Arrival position** comes from the email date and file order of the dataset. This
+  fits the synthetic dataset (fixed dates, processed in this order). A real mailbox
+  would need recorded arrival times, planned for M2 together with the rejection
+  check below. An email that is not in the dataset (a test fixture) has no position
+  and is not restricted.
 - **Re-proposal after a rejection** requires 3 distinct emails not used in the
   rejected proposal, but it does not check that they arrived after the rejection.
   Recording the arrived emails at the time of a rejection is planned for M2.

@@ -48,6 +48,7 @@
 | 29 | CLI implementation, human approval commands and isolated demos | Hadeel | 03.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/cli.py`, `tests/test_cli.py` |
 | 30 | Pre-submission review, documentation update and final consistency checks | Loreen | 03–04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `docs/milestone1.md`, `README.md`, `docs/ai_usage.md` |
 | 31 | Pre-submission review and additional test coverage | Hadeel | 04.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py`, `tests/test_cli.py` |
+| 32 | Arrival check for write evidence and agent tests for cases 15–16 | Loreen | 04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/tools.py`, `tests/test_tools.py`, `tests/test_agent.py`, `tests/test_timeline_flow.py`, `docs/traces/`, `README.md`, `docs/milestone1.md` |
  
 ---
  
@@ -600,13 +601,13 @@
   - `README.md`: test table (315) and the limitation about emails that have not arrived yet.
   - `docs/ai_usage.md`: entries 30–31 and the note on D1–D7.
 - **Fixes & checks:**
-  - Confirmed by running: while processing the first scholarship email, a write that cites emails of the same mailbox that have not arrived yet is allowed. A fix was prototyped but not integrated before the deadline; it is documented as a known limitation (planned for Milestone 2). The other review points were already covered or are documented limitations.
+  - Confirmed by running: while processing the first scholarship email, a write that cites emails of the same mailbox that have not arrived yet is allowed. A fix was prototyped at this stage and integrated later the same day (entry 32). The other review points were already covered or are documented limitations.
   - Pull request #29 reviewed: tests only, no conflicts, full suite **315 passed**; merged.
   - Every number in `docs/milestone1.md` was rechecked against the code at `acb46e7`: `python -m src.make_traces` gave the same results as the committed traces (36/36 messages, 142 of 190 decisions, 23 writes done, 9 pending results, 4 proposals, 0 errors; only generated IDs differ), `python -m src.compare_context` gave 2089 / 1713 / 1574 characters with the same answers, and the CLI demo ran with persistent memory unchanged.
   - Full test suite: Windows **315 passed in 38.41s**; clean Google Colab **315 passed in 36.73s**.
 - **Known limitations:**
-  - Emails that have not arrived yet and re-proposal after a rejection are not checked by arrival.
-  - Cases 15–16 have no agent-level test; the 3-run evaluation of all 16 cases with a real model was not run in Milestone 1.
+  - At this stage, emails that have not arrived yet and re-proposal after a rejection were not checked by arrival (the first was fixed in entry 32).
+  - At this stage, cases 15–16 had no agent-level test (added in entry 32); the 3-run evaluation of all 16 cases with a real model was not run in Milestone 1.
 
 ## 31. Pre-submission review and additional test coverage – Hadeel Zoabi
 
@@ -637,3 +638,29 @@
   - The review identified unresolved limitations concerning future email evidence, message arrival tracking after proposal rejection and semantic timeline date interpretation.
   - These issues require coordination between the state, agent and tool implementations and were not resolved by the added tests.
   - Peer review and clean Colab verification were completed successfully. PR #29 was merged, and all 315 tests passed in Google Colab in 36.73 seconds.
+
+## 32. Arrival check for write evidence and agent tests for cases 15–16 – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 04.12.2026
+- **Purpose:** Close the permission gap found in the pre-submission review (a write could cite emails that had not arrived yet) and add agent-level tests for timeline cases 15–16. Agreed with Hadeel, who owns `src/tools.py`, before merging.
+- **Context provided to the assistant:** The repository at `5d3926a`, the partner's review report, the approved proposal (emails arrive gradually; a category opens only from 3 emails that arrived).
+- **Key prompts:**
+  - Restrict evidence to emails that have already arrived, without changing the state schema or the agent loop.
+  - Add tests that fail without the fix and pass with it, including one through the real agent loop.
+  - Add ScriptedModel tests for cases 15 and 16 with real tools and real memory.
+  - Regenerate the traces and update README and the Milestone 1 document.
+- **Integrated parts:**
+  - `src/tools.py`: `arrived_ids(state, emails)` (emails of the user up to the current message, in date order then file order); `search_emails` returns only arrived emails; `check_timeline` does not read a source that has not arrived; `run_tool` rejects a write that cites an email that has not arrived (`permission_denied`, no attempt, no retry).
+  - `tests/test_tools.py`: the shared test state now uses e020, the last `user_a` email to arrive; 7 new tests (arrival order, search, category write denied and allowed, timeline write, check_timeline source, agent loop).
+  - `tests/test_agent.py`: the retry test now processes e003 instead of e001, because it cites e001–e003 (it had used emails that had not arrived).
+  - `tests/test_timeline_flow.py`: `test_case_15_exam_without_date_adds_no_event`, `test_case_16_invitation_is_not_added_to_the_timeline`.
+  - `docs/traces/`: regenerated with `python -m src.make_traces`.
+- **Fixes & checks:**
+  - Before the fix, the new write test failed (the category opened from e021, e022, e025 while processing e021); after the fix it is denied and nothing is saved.
+  - Regenerated traces: same results (36/36 messages, 142 of 190 decisions, 23 writes done, 9 pending results, 4 proposals, 0 errors); only the search observations (e.g. e021 now finds only e021) and generated IDs changed.
+  - `python -m src.compare_context` and `python -m src.cli --demo` unchanged.
+  - Full test suite: Windows **324 passed in 40.62s**; Google Colab **324 passed in 31.70s**.
+- **Known limitations:**
+  - Re-proposal after a rejection is still not checked by arrival time (needs the arrived emails at the time of rejection in memory; Milestone 2).
+  - Cases 15–16 use scripted decisions; they prove that no event can be saved, not that a real model decides correctly.
