@@ -320,8 +320,12 @@ def test_cli_unknown_proposal(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_cli_user_isolation(tmp_path, capsys):
-    """Do not allow another mailbox to decide a proposal."""
+@pytest.mark.parametrize("decision", [
+    "--approve",
+    "--reject"
+])
+def test_cli_user_isolation(tmp_path, capsys, decision):
+    """Prevent another mailbox from deciding a proposal."""
 
     memory = _timeline_memory()
 
@@ -331,12 +335,16 @@ def test_cli_user_isolation(tmp_path, capsys):
 
     result = _invoke(
         tmp_path,
-        "--approve",
+        decision,
         "p_exam",
         user="user_b"
     )
 
     assert result == 1
+
+    output = capsys.readouterr().out
+
+    assert "does not exist" in output
 
     assert load_memory(
         "user_a",
