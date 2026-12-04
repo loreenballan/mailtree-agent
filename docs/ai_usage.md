@@ -11,6 +11,7 @@
 - Only results that we actually ran are reported here. Model suggestions that were not executed are not reported as results.
 - No API keys, passwords or real personal data were shared with the assistants or committed to the repository.
 - Chats unrelated to the project are not included.
+- The **Key prompts** are short summaries of our main instructions, not verbatim quotes.
 - Small help (Git and editor commands, commit messages, pull request descriptions, messages between team members, short explanations) is not listed as separate tasks.
 - Some entries refer to D1–D7: these are internal design decisions agreed by the team on 01.12.2026 (timeline models, tool contracts, permission policy, run budget, tool registration, test data, retry reporting).
 ## Summary
@@ -49,6 +50,7 @@
 | 30 | Pre-submission review, documentation update and final consistency checks | Loreen | 03–04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `docs/milestone1.md`, `README.md`, `docs/ai_usage.md` |
 | 31 | Pre-submission review and additional test coverage | Hadeel | 04.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py`, `tests/test_cli.py` |
 | 32 | Arrival check for write evidence and agent tests for cases 15–16 | Loreen | 04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/tools.py`, `tests/test_tools.py`, `tests/test_agent.py`, `tests/test_timeline_flow.py`, `docs/traces/`, `README.md`, `docs/milestone1.md` |
+| 33 | Final pre-submission consistency fixes | Loreen | 04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/compare_context.py`, `docs/milestone1.md`, `README.md`, `docs/ai_usage.md` |
  
 ---
  
@@ -664,3 +666,22 @@
 - **Known limitations:**
   - Re-proposal after a rejection is still not checked by arrival time (needs the arrived emails at the time of rejection in memory; Milestone 2).
   - Cases 15–16 use scripted decisions; they prove that no event can be saved, not that a real model decides correctly.
+
+## 33. Final pre-submission consistency fixes – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 04.12.2026
+- **Purpose:** Check main `4169c27` item by item against the Milestone 1 instructions before submission, and fix only confirmed inconsistencies found by us and by Hadeel's review.
+- **Context provided to the assistant:** The official Milestone 1 instructions (PDF), the repository at `4169c27`, Hadeel's review notes.
+- **Key prompts:**
+  - Go through every instruction item separately: requirement, where it is in the repository, verified or not, fix needed.
+  - Clone the repository and run the commands; do not rely on memory.
+  - Check each review note against the code and fix only confirmed gaps.
+- **Integrated parts:**
+  - `src/compare_context.py`: removed an outdated TODO (the Gemini comparison run is already in the notebook, cell 5b).
+  - `docs/milestone1.md`, `README.md`: run budget wording (150 left almost no margin, not "too small"); the body fingerprint is computed when the context is built, not saved in memory; tests use MockModel, ScriptedModel and a fake Gemini transport; two new limitations (the `RunState` record of a reused pending proposal, no CLI command to answer a clarification).
+  - `docs/ai_usage.md`: note that key prompts are summaries; this entry.
+- **Fixes & checks:**
+  - All 7 instruction items checked on a fresh clone: `python -m pytest -q` 324 passed; `python -m src.compare_context` and `python -m src.cli --demo` gave the documented results; regenerated traces differed only in generated IDs and latency; history scan found no keys or personal data.
+  - The reused-proposal note was confirmed by a run: 5 of 9 pending records in `RunState` list different emails than the saved proposal; approval uses the saved proposal.
+  - Re-proposal by arrival time after a rejection was not changed in code: it is documented with its reason (sections 6 and 7) and planned for Milestone 2.

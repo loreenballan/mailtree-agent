@@ -92,7 +92,7 @@ versions we tested (local + Colab).
 python -m pytest -q
 ```
 
-All tests run with the **mock model** and need no API key and no network.
+All tests run with **mock models** (MockModel, ScriptedModel) and a fake Gemini transport, and need no API key and no network.
 Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
@@ -337,7 +337,7 @@ Full details: [docs/milestone1.md §2](docs/milestone1.md#2-state-schema-and-rat
   `tests/test_classification.py`).
 - **Tree rules** are checked again by the memory validator (2 levels, ≤ 6 mains,
   ≤ 3 subs, no subs under פרסומות) as a last line of defence; `authorize()` is the gate.
-- **Not saved:** email bodies (only ids and body fingerprints).
+- **Not saved:** email bodies. Memory keeps only email ids; the body fingerprint is computed when the context is built.
 
 ## 11. Full vs reduced context
 
@@ -435,6 +435,11 @@ change between runs and model versions.
 - **Context comparison** (section 11) is answered by a deterministic mock that
   reads the context text; one Gemini run gave the same answers.
 - **Memory** is one JSON file per user with no locking: one process at a time.
+- **Pending proposals:** when a matching pending proposal is reused, it keeps its
+  original emails; the `RunState` record lists the emails of the current request.
+  Approval always uses the saved proposal.
+- **Clarification:** a `clarify` outcome ends the email with a question, and the email
+  stays in unclassified. The CLI has no command to answer it and continue.
 - **Semantic relatedness:** the model identifies related emails; the
   permission gate verifies structural rules, ownership and distinct evidence.
 - **Read timeouts:** a timed-out read thread may continue running, but
