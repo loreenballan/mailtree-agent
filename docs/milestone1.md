@@ -10,8 +10,8 @@ The first part is classification: cases 1–13, the tools `search_emails`,
 The second part is the timeline: cases 14–16 and the tools `check_timeline` and
 `update_timeline`. Both parts share State & memory, timeout and retry handling,
 the agent loop, traces and the CLI. **324 tests pass** with one command
-(`python -m pytest -q`, mock model, no API key, no network), both on Windows and in
-a clean Google Colab runtime (04.12.2026).
+(`python -m pytest -q`, mock models and a fake Gemini transport, no API key, no
+network), both on Windows and in a clean Google Colab runtime (04.12.2026).
 
 Section 6 lists the changes from the approved proposal and the reason for each one.
 Section 7 lists the known limitations.
@@ -168,8 +168,9 @@ All state models are pydantic models in `src/state.py`. They reject extra fields
 - One `Proposal` model serves both tools. The `tool` field and the `timeline` change
   keep category proposals and timeline proposals apart, so the same approval flow
   (approval ID, decision time, revalidation) handles both.
-- **Not saved:** copies of email bodies. Memory and context keep only ids and a body
-  fingerprint, which is enough to recognise duplicates.
+- **Not saved:** copies of email bodies. Memory keeps only email ids. A short body
+  fingerprint is computed when the context is built (it is not saved), which is enough
+  to recognise duplicates.
 
 **Two conversations do not mix** (tests):
 
@@ -320,7 +321,8 @@ old date again.
 
 ### 5.1 Running
 
-`python -m pytest -q` runs **324 tests** with the mock model, no key and no network.
+`python -m pytest -q` runs **324 tests** with no key and no network. The decisions come
+from MockModel or ScriptedModel (scripted decisions).
 In tests, transient failures are injected (fake timeouts) rather than waiting
 10 seconds. Gemini is tested only with a fake transport.
 
@@ -369,7 +371,7 @@ no accuracy figure is reported.
 | Proposal v4 | Implemented in Milestone 1 | Reason |
 |---|---|---|
 | Timeline tools and cases 14–16 belong to checkpoint B | Implemented, registered and tested in M1 | The lecturer's feedback (01.12.2026) required all five tools of the proposal in M1. |
-| Run budget: 150 decisions per run | 5 × N + 10 per run of N emails (10 per email unchanged) | A fixed 150 is too small for the 36-email mailbox, which needs 142. The +10 reserve lets a run of one email still use its own limit of 10 (otherwise 5 × 1 = 5). |
+| Run budget: 150 decisions per run | 5 × N + 10 per run of N emails (10 per email unchanged) | A fixed 150 leaves almost no margin for the 36-email mailbox, which uses 142, and does not grow with the number of emails. The +10 reserve lets a run of one email still use its own limit of 10 (otherwise 5 × 1 = 5). |
 | Timeline input: course, type, date, sources | Adds `title` (identity = course + type + title) and a code-created `event_id` | A course can have several deadlines (e.g. two assignments). Event ids must not come from the model. |
 | `search_emails` input: subject, location | Adds `thread_id` | The proposal describes this tool as finding similar emails *or emails of the same thread*. |
 | State check after a failed write: `get_categories` | `get_categories` logic for categories, `check_timeline` logic for the timeline, plus a memory snapshot comparison | The timeline write needs the same "no false success" guarantee. The snapshot also detects partial or unexpected changes. |
@@ -400,7 +402,12 @@ code, as in the proposal.
   Recording the arrived emails at the time of a rejection is planned for M2.
 - **Pending proposal scope.** Later emails of the same topic get the existing proposal
   back (no duplicate), but they are not added to it. On approval, only the original
-  emails move to the new sub-category.
+  emails move to the new sub-category. The `RunState` record of such a reused proposal
+  lists the emails of the current request, while the saved proposal keeps its original
+  emails; approval always uses the saved proposal.
+- **Clarification.** A `clarify` outcome (e033) ends the email with a question to the
+  user, and the email stays in unclassified. The CLI has no command to answer it, so
+  processing cannot continue from the answer.
 - **Semantic checks.** The gate checks structure, ownership, distinct evidence and that
   the date appears in the source. Whether emails are really related, and whether a date
   belongs to this event, is the model's responsibility. A conflicting date that the
