@@ -12,6 +12,7 @@
 - No API keys, passwords or real personal data were shared with the assistants or committed to the repository.
 - Chats unrelated to the project are not included.
 - Small help (Git and editor commands, commit messages, pull request descriptions, messages between team members, short explanations) is not listed as separate tasks.
+- Some entries refer to D1–D7: these are internal design decisions agreed by the team on 01.12.2026 (timeline models, tool contracts, permission policy, run budget, tool registration, test data, retry reporting).
 ## Summary
  
 | # | Task | Developer | Date | Tool & model | Files |
@@ -45,6 +46,8 @@
 | 27 | Timeline tool results in the agent loop and timeline integration test | Loreen | 02.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/agent.py`, `tests/test_agent.py`, `tests/test_timeline_flow.py` |
 | 28 | Timeline tools, permissions, approvals and retry recovery | Hadeel | 02.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/tools.py`, `src/permissions.py`, `src/timeline_utils.py`, `tests/test_tools.py`, `tests/test_permissions.py`, `tests/test_gemini.py` |
 | 29 | CLI implementation, human approval commands and isolated demos | Hadeel | 03.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `src/cli.py`, `tests/test_cli.py` |
+| 30 | Pre-submission review, documentation update and final consistency checks | Loreen | 03–04.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `docs/milestone1.md`, `README.md`, `docs/ai_usage.md` |
+| 31 | Pre-submission review and additional test coverage | Hadeel | 04.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `tests/test_tools.py`, `tests/test_cli.py` |
  
 ---
  
@@ -579,3 +582,58 @@
   - Direct manual editing of timeline events is not exposed as a separate CLI command.
   - The optional Gemini adapter is available through the CLI, but the new CLI tests and demos were executed without a real LLM or API key.
   - Clean Colab verification and peer review are pending for the CLI pull request.
+
+## 30. Pre-submission review, documentation update and final consistency checks – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 03–04.12.2026
+- **Purpose:** Check the repository against the Milestone 1 instructions and the lecturer's feedback before submission, verify the points of the partner's pre-submission review by running the code, and bring the documentation in line with the final code.
+- **Context provided to the assistant:** Milestone 1 instructions, approved proposal v4, lecturer feedback (01.12 and 04.12.2026), the partner's pre-submission review report and the public repository at commits `9303bce` and `acb46e7`.
+- **Key prompts:**
+  - Check every Milestone 1 component and the pre-submission checklist against the current `main`.
+  - Verify each point of the partner's review by running the code, and separate real defects from documented limitations.
+  - Review the partner's pull request #29 (diff and full test run) before merging.
+  - Rewrite `docs/milestone1.md` as a complete document that matches the code and README, including the changes from the approved proposal and their reasons.
+  - Update README test results and limitations.
+- **Integrated parts:**
+  - `docs/milestone1.md`: full rewrite – execution decision and results, state schema and rationale, context comparison, tool contracts, validation and permission tables (categories and timeline), timeout / retry / recovery, test overview and coverage of the 16 cases, a table of changes from the proposal with reasons, known limitations, contribution table. Removed outdated text (TODO comments, 190 tests, "three tools", "timeline not implemented").
+  - `README.md`: test table (315) and the limitation about emails that have not arrived yet.
+  - `docs/ai_usage.md`: entries 30–31 and the note on D1–D7.
+- **Fixes & checks:**
+  - Confirmed by running: while processing the first scholarship email, a write that cites emails of the same mailbox that have not arrived yet is allowed. A fix was prototyped but not integrated before the deadline; it is documented as a known limitation (planned for Milestone 2). The other review points were already covered or are documented limitations.
+  - Pull request #29 reviewed: tests only, no conflicts, full suite **315 passed**; merged.
+  - Every number in `docs/milestone1.md` was rechecked against the code at `acb46e7`: `python -m src.make_traces` gave the same results as the committed traces (36/36 messages, 142 of 190 decisions, 23 writes done, 9 pending results, 4 proposals, 0 errors; only generated IDs differ), `python -m src.compare_context` gave 2089 / 1713 / 1574 characters with the same answers, and the CLI demo ran with persistent memory unchanged.
+  - Full test suite: Windows **315 passed in 38.41s**; clean Google Colab **315 passed in 36.73s**.
+- **Known limitations:**
+  - Emails that have not arrived yet and re-proposal after a rejection are not checked by arrival.
+  - Cases 15–16 have no agent-level test; the 3-run evaluation of all 16 cases with a real model was not run in Milestone 1.
+
+## 31. Pre-submission review and additional test coverage – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 04.12.2026
+- **Purpose:** Review the tool, permission, retry and CLI implementations before submission, identify missing test coverage and add targeted regression tests.
+- **Context provided to the assistant:** Pre-submission review report, lecturer feedback, project agreements and repository commit `9303bce4c3ac552e685bbdcc9211d1884644aa5d`.
+- **Key prompts:**
+  - Verify the latest repository version before suggesting changes.
+  - Review valid input, invalid input and transient failure tests for all five tools.
+  - Review retry limits, persistent state verification, write recovery and pending proposal recovery.
+  - Examine timeline date validation and distinguish structural validation from semantic interpretation.
+  - Review CLI approval, rejection, persistence and mailbox isolation.
+  - Add only missing tests without changing the existing implementation.
+- **Integrated parts:**
+  - `tests/test_tools.py`: Added `test_search_emails_transient_failure` to verify one retry, successful search results, mailbox ownership and ordered attempt records.
+  - `tests/test_cli.py`: Parameterized `test_cli_user_isolation` to cover both approval and rejection attempts from another mailbox.
+- **Fixes & checks:**
+  - Verified synchronization with the reviewed main commit.
+  - Reviewed the existing retry and recovery tests; no additional changes were made to the execution mechanism.
+  - After adding the search retry test: **314 passed** in 37.87 seconds.
+  - After extending CLI isolation coverage: **20 CLI tests passed** in 15.23 seconds.
+  - Full Windows test suite: **315 passed** in 35.08 seconds.
+  - Verified that `git diff --check` reported no whitespace errors.
+  - No production implementation files were modified during these test additions.
+- **Known limitations:**
+  - Transient failure tests use injected failures rather than real network failures.
+  - The review identified unresolved limitations concerning future email evidence, message arrival tracking after proposal rejection and semantic timeline date interpretation.
+  - These issues require coordination between the state, agent and tool implementations and were not resolved by the added tests.
+  - Peer review and clean Colab verification were completed successfully. PR #29 was merged, and all 315 tests passed in Google Colab in 36.73 seconds.
