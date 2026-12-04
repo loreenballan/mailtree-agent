@@ -3737,3 +3737,73 @@ def test_timeline_read_after_write(tmp_path):
     assert data["events"][0]["sources"] == ["e003"]
     assert data["parsed_date"] == "2027-01-20"
     assert data["date_in_source"] is True
+
+def test_search_emails_transient_failure(tmp_path, monkeypatch):
+    """Retry a temporary email search failure once."""
+
+    state = _make_state()
+    calls = []
+
+    def fake_execute(name, args, state, base_dir):
+        calls.append(name)
+
+        if len(calls) == 1:
+            return tools.err(
+                "timeout",
+                "Simulated email search timeout.",
+                retryable=True
+            )
+
+        return tools._execute_tool_once(
+            name,
+            args,
+            state,
+            base_dir
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "_execute_with_timeout",
+        fake_execute
+    )
+
+    result = run_tool(
+        "search_emails",
+        {"location": UNCLASSIFIED},
+        state,
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    assert calls == [
+        "search_emails",
+        "search_emails"
+    ]
+
+    emails = result["data"]["emails"]
+
+    assert 1 <= len(emails) <= 10
+
+    expected_ids = {
+        email["id"]
+        for email in load_emails()
+        if email["mailbox"] == state.user_id
+    }
+
+    for email in emails:
+        assert email["id"] in expected_ids
+        assert email["category_id"] == UNCLASSIFIED
+
+    assert result["attempts"] == [
+        {
+            "attempt": 1,
+            "status": "error",
+            "code": "timeout",
+            "transient": True
+        },
+        {
+            "attempt": 2,
+            "status": "ok"
+        }
+    ]
