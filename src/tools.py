@@ -760,6 +760,31 @@ def load_emails() -> list[dict]:
         return json.load(file)
 
 
+def arrived_ids(state: RunState, emails: list[dict]) -> set[str] | None:
+    """IDs of the current user's emails that have arrived by the current message.
+
+    Emails arrive one by one in date order (file order for the same date),
+    like a run. Emails after the current message have not arrived yet and
+    must not be used as evidence. Returns None when the current message is
+    not in the dataset (no arrival position, e.g. a test fixture).
+    """
+    mailbox = [
+        (email["date"], index, email["id"])
+        for index, email in enumerate(emails)
+        if email["mailbox"] == state.user_id
+    ]
+    current = next(
+        (item for item in mailbox if item[2] == state.message_id),
+        None
+    )
+    if current is None:
+        return None
+    return {
+        item[2] for item in mailbox
+        if item[:2] <= current[:2]
+    }
+
+
 # MOCK: Search emails using local JSON data and mailbox memory
 def search_emails(
     subject: str | None = None,
@@ -793,12 +818,19 @@ def search_emails(
                 f"Category '{location}' does not exist."
             )
 
+    # Only emails that have already arrived can be found
+    arrived = arrived_ids(state, emails)
+
     results = []
 
     for email in emails:
 
         # Only search the current user's mailbox
         if email["mailbox"] != state.user_id:
+            continue
+
+        # Skip emails that have not arrived yet
+        if arrived is not None and email["id"] not in arrived:
             continue
 
         # Get the current category assignment
@@ -1013,6 +1045,16 @@ def check_timeline(
             ),
             None
         )
+
+        # A source that has not arrived yet cannot be read
+        arrived = arrived_ids(state, emails)
+
+        if (
+            source_email is not None
+            and arrived is not None
+            and source_id not in arrived
+        ):
+            source_email = None
 
         if source_email is None:
             return err(
@@ -2135,6 +2177,37 @@ def run_tool(
         "update_categories",
         "update_timeline"
     }
+
+    # Writes may only use emails that have already arrived
+    if is_write_tool:
+        cited = args.get("message_ids") or args.get("sources") or []
+
+        try:
+            arrived = arrived_ids(state, load_emails())
+        except (OSError, ValueError) as exc:
+            return _with_attempts(
+                err(
+                    "data_error",
+                    f"Failed to load email data: {exc}"
+                ),
+                attempts
+            )
+
+        if arrived is not None:
+            not_arrived = sorted(
+                message_id for message_id in cited
+                if message_id not in arrived
+            )
+
+            if not_arrived:
+                return _with_attempts(
+                    err(
+                        "permission_denied",
+                        "Emails that have not arrived yet cannot be used: "
+                        + ", ".join(not_arrived)
+                    ),
+                    attempts
+                )
 
     # Select the appropriate state verification tool
     state_check_name = (

@@ -9,7 +9,7 @@ The first part is classification: cases 1–13, the tools `search_emails`,
 `get_categories` and `update_categories`, the permission gate and human approval.
 The second part is the timeline: cases 14–16 and the tools `check_timeline` and
 `update_timeline`. Both parts share State & memory, timeout and retry handling,
-the agent loop, traces and the CLI. **315 tests pass** with one command
+the agent loop, traces and the CLI. **324 tests pass** with one command
 (`python -m pytest -q`, mock model, no API key, no network), both on Windows and in
 a clean Google Colab runtime (04.12.2026).
 
@@ -46,6 +46,9 @@ The model decides from its context, which `build_context(..., "notes")` in
 3. `run_tool` validates the arguments against the tool's input model (strict, extra
    fields rejected). `user_id` always comes from the session. If the model sends a
    `user_id`, the call is rejected.
+   A write may only cite emails that have **already arrived** in the run (emails
+   arrive in date order). Citing a later email gives `permission_denied`, and
+   `search_emails` / `check_timeline` do not return emails that have not arrived.
 4. Every write (`update_categories`, `update_timeline`) first passes
    `authorize(action, state, memory)`. The verdict is checked against the saved
    memory, not against the model's claims:
@@ -220,7 +223,7 @@ are generated from the same contracts.
 
 | Tool | Type | Input (main fields) | Output | Tool-specific errors |
 |---|---|---|---|---|
-| `search_emails` | read | `subject` / `thread_id` / `location` (at least one) | ≤ 10 emails: id, sender, subject, date, category_id | `not_found`, `data_error` |
+| `search_emails` | read | `subject` / `thread_id` / `location` (at least one) | ≤ 10 arrived emails: id, sender, subject, date, category_id | `not_found`, `data_error` |
 | `get_categories` | read | optional `parent_id` | categories (id, name, parent) + assignments with `manual` | `not_found`, `data_error` |
 | `update_categories` | write | `action` (`open_main` / `propose_sub` / `assign`), `message_ids`, `name`, `target_id` | `done` / `pending` + `proposal_id` | `permission_denied`, `data_error`, `state_check_failed` |
 | `check_timeline` | read | `course`, `type`, optional `title`, `date_text`, `source_id` | events, `parsed_date`, `date_in_source` | `date_not_parsed`, `not_found`, `data_error` |
@@ -248,8 +251,14 @@ Every result has the same JSON shape:
 
 ### 4.3 Permission gate (`authorize`, `src/permissions.py`)
 
-**Categories.** Every write must use emails that exist in the current user's mailbox.
-Identical subject + body count as one email (duplicates).
+**Evidence for every write.** The emails cited by a write must belong to the current
+user's mailbox and must have **already arrived** at the current message. Emails
+arrive in date order (file order for the same date), as in a run. `run_tool`
+checks this before the gate and returns `permission_denied` otherwise. So a category
+cannot open, and a timeline date cannot be taken, from an email that the user has
+not received yet.
+
+**Categories.** Identical subject + body count as one email (duplicates).
 
 | Request | Verdict | What the code checks (otherwise DENY with a reason) |
 |---|---|---|
@@ -311,13 +320,13 @@ old date again.
 
 ### 5.1 Running
 
-`python -m pytest -q` runs **315 tests** with the mock model, no key and no network.
+`python -m pytest -q` runs **324 tests** with the mock model, no key and no network.
 In tests, transient failures are injected (fake timeouts) rather than waiting
 10 seconds. Gemini is tested only with a fake transport.
 
 | Test file | Tests | Covers |
 |---|---:|---|
-| `test_tools.py` | 72 | contracts, validation, all 5 tools (valid / invalid / transient), retry limits, write recovery, isolation |
+| `test_tools.py` | 79 | contracts, validation, all 5 tools (valid / invalid / transient), retry limits, write recovery, emails not yet arrived, isolation |
 | `test_permissions.py` | 39 | category and timeline policy, approve / reject, revalidation |
 | `test_agent.py` | 27 | loop, allowlist, invalid decisions, stop conditions, budgets, pending checks, attempts in the trace |
 | `test_state.py` | 21 | schemas, `apply_event`, memory save / load, isolation |
@@ -325,10 +334,10 @@ In tests, transient failures are injected (fake timeouts) rather than waiting
 | `test_classification.py` | 15 | cases 1–13 with MockModel and real tools, full run in budget |
 | `test_context.py` | 9 | context strategies and the comparison |
 | `test_gemini.py` | 8 | Gemini adapter with a fake transport |
-| `test_labels.py`, `test_emails_data.py`, `test_traces.py`, `test_timeline_flow.py` | 15 | labels, data, trace reproducibility, timeline integration |
+| `test_labels.py`, `test_emails_data.py`, `test_traces.py`, `test_timeline_flow.py` | 17 | labels, data, trace reproducibility, timeline integration incl. cases 15–16 |
 
 (The table counts test functions. Parametrized tests run more than once, which gives
-315 test runs in total.)
+324 test runs in total.)
 
 ### 5.2 Three tests per tool
 
@@ -349,7 +358,7 @@ Each tool has tests for valid input, invalid input and a transient failure. Some
 | 1–10, 12, 13 | Agent tests with MockModel + real tools + real policy (`test_classification.py`). |
 | 11 | The transient trace (`test_traces.py`, `test_agent.py`). |
 | 14 | Timeline integration with ScriptedModel (`test_timeline_flow.py`). |
-| 15–16 | Only at tool / policy level. Without a date, `check_timeline` returns `parsed_date: None` (`test_check_timeline_without_date`), and a date that is not in the source is denied (`test_date_not_in_source_is_denied_and_nothing_saved`). A meeting is not a valid type: `type` is only `submission` / `exam`, so `"meeting"` gets `invalid_input`. There is no agent-level test (section 7). |
+| 15–16 | Timeline integration with ScriptedModel (`test_case_15_exam_without_date_adds_no_event`, `test_case_16_invitation_is_not_added_to_the_timeline`). Case 15: `check_timeline` finds no date in e004 and a guessed date is denied, so no event is saved and the user gets a report. Case 16: `"meeting"` is not a valid type (`submission` / `exam` only), so the write gets `invalid_input` and nothing is saved. The tests prove that no event *can* be saved; the model's own decision is scripted (section 7). |
 
 Proposal §10 also describes an evaluation in which each of the 16 cases runs 3 times
 with the real model (target 14/16). **That evaluation was not run in Milestone 1**, so
@@ -365,7 +374,7 @@ no accuracy figure is reported.
 | `search_emails` input: subject, location | Adds `thread_id` | The proposal describes this tool as finding similar emails *or emails of the same thread*. |
 | State check after a failed write: `get_categories` | `get_categories` logic for categories, `check_timeline` logic for the timeline, plus a memory snapshot comparison | The timeline write needs the same "no false success" guarantee. The snapshot also detects partial or unexpected changes. |
 | "No results" listed as a failure of `search_emails` | An empty list is a normal `ok` result | Finding nothing is information for the model, not an error. |
-| Rejected proposal returns after "3 new messages on the same topic since the rejection" | 3 distinct emails not used in the rejected proposal | The mock emails have fixed dates and the run does not record when an email arrived (section 7). |
+| Rejected proposal returns after "3 new messages on the same topic since the rejection" | 3 distinct emails not used in the rejected proposal | The user rejects later in the CLI, outside a run, and memory does not record which emails had arrived at that moment (section 7). |
 | Code flags an external sender as a hint | Not implemented | The ad decision is by content (MockModel: subject keywords). The sender hint is optional and planned for M2. |
 | Cases 14–16 examples (submission 15.12 → 20.12; meeting) | Dataset emails with the same expected decision: 14 = exam e003 (20.01.2027) → e005 (25.01.2027); 15 = e004; 16 = e038 (ceremony invitation) | All cases use emails from `data/emails.json`, so tests and labels refer to real data. |
 | Model with function calling (free tier) | MockModel by default; Gemini adapter optional | Tests and the default Colab run need no key (milestone rule). Gemini was tried in Colab (sections 3 and 7). |
@@ -379,14 +388,14 @@ code, as in the proposal.
   deterministic stand-in, so tests and traces are repeatable, and it does not prove
   semantic accuracy. MockModel has no timeline rules: timeline decisions are tested
   with ScriptedModel, and the CLI timeline demo uses scripted requests.
-- **Cases 15–16** have no automated agent-level test, only tool and policy tests (section 5.3).
-- **Emails that have not arrived yet.** `search_emails` and the permission gate check
-  the mailbox, but not whether an email has already arrived in the current run. A real
-  model could therefore use a future email as evidence. MockModel counts only emails in
-  its notes (already arrived), so the traces are not affected. Recording arrived emails
-  in memory is planned for M2.
+- **Cases 15–16** are tested with ScriptedModel: the tests prove that no event can be
+  saved, but the decision itself is scripted (section 5.3).
+- **Arrival position** comes from the email date and file order of the dataset. An
+  email that is not in the dataset (a test fixture) has no position and is not
+  restricted.
 - **Re-proposal after a rejection** requires 3 distinct emails not used in the
   rejected proposal, but it does not check that they arrived after the rejection.
+  Recording the arrived emails at the time of a rejection is planned for M2.
 - **Pending proposal scope.** Later emails of the same topic get the existing proposal
   back (no duplicate), but they are not added to it. On approval, only the original
   emails move to the new sub-category.

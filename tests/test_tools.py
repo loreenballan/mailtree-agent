@@ -30,11 +30,15 @@ from src.tools import run_tool, load_emails
 
 
 def _make_state() -> RunState:
-    """Create a test run state for user_a."""
+    """Create a test run state for user_a.
+
+    e020 is the last user_a email to arrive, so every user_a email
+    has arrived and can be used as evidence.
+    """
     return RunState(
         thread_id="test_thread",
         user_id="user_a",
-        message_id="e001"
+        message_id="e020"
     )
 
 def _slow_write_worker(
@@ -3807,3 +3811,181 @@ def test_search_emails_transient_failure(tmp_path, monkeypatch):
             "status": "ok"
         }
     ]
+
+
+def _state_at(message_id: str) -> RunState:
+    """Run state while processing one user_a email (arrival position)."""
+    return RunState(
+        thread_id=f"user_a:{message_id}",
+        user_id="user_a",
+        message_id=message_id
+    )
+
+
+def test_arrived_ids_follow_date_then_file_order():
+    """Emails arrive by date, and by file order on the same date."""
+
+    emails = load_emails()
+
+    # e021 is the first user_a email to arrive
+    assert tools.arrived_ids(_state_at("e021"), emails) == {"e021"}
+
+    # e030 has the same date as e021 and comes later in the file
+    assert tools.arrived_ids(_state_at("e030"), emails) == {"e021", "e030"}
+
+    # e020 is the last user_a email: every user_a email has arrived
+    all_user_a = {
+        email["id"]
+        for email in emails
+        if email["mailbox"] == "user_a"
+    }
+    assert tools.arrived_ids(_state_at("e020"), emails) == all_user_a
+
+    # A message outside the dataset has no arrival position
+    assert tools.arrived_ids(_state_at("x999"), emails) is None
+
+
+def test_search_emails_returns_only_arrived_emails(tmp_path):
+    """Emails that have not arrived yet are not found."""
+
+    result = run_tool(
+        "search_emails",
+        {"location": UNCLASSIFIED},
+        _state_at("e022"),
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+
+    found = {email["id"] for email in result["data"]["emails"]}
+
+    assert found == {"e021", "e030", "e022"}
+
+
+def test_write_with_emails_not_arrived_is_rejected(tmp_path):
+    """A main category cannot open from emails that have not arrived."""
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e021", "e022", "e025"],
+            "name": "מלגות",
+            "target_id": None
+        },
+        _state_at("e021"),
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+    assert "e022" in result["error"]["message"]
+    assert "e025" in result["error"]["message"]
+    assert result["error"]["retryable"] is False
+    assert result["attempts"] == []
+
+    # Nothing was written
+    memory = load_memory("user_a", tmp_path)
+    assert [c.id for c in memory.categories] == [ADS_ID]
+    assert memory.assignments == {}
+
+
+def test_write_with_arrived_emails_is_allowed(tmp_path):
+    """The same request is allowed once the third email has arrived."""
+
+    result = run_tool(
+        "update_categories",
+        {
+            "action": "open_main",
+            "message_ids": ["e021", "e022", "e024"],
+            "name": "מלגות",
+            "target_id": None
+        },
+        _state_at("e024"),
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["result"] == "done"
+
+
+def test_timeline_write_with_source_not_arrived_is_rejected(tmp_path):
+    """A timeline date cannot come from an email that has not arrived."""
+
+    result = run_tool(
+        "update_timeline",
+        {
+            "action": "create",
+            "course": "מבני נתונים",
+            "type": "exam",
+            "title": "Final exam",
+            "date": "2027-01-25",
+            "sources": ["e005"]
+        },
+        _state_at("e003"),
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+    assert load_memory("user_a", tmp_path).timeline == []
+
+
+def test_check_timeline_source_not_arrived_is_not_found(tmp_path):
+    """check_timeline cannot read a source that has not arrived."""
+
+    result = run_tool(
+        "check_timeline",
+        {
+            "course": "מבני נתונים",
+            "type": "exam",
+            "date_text": "25.01.2027",
+            "source_id": "e005"
+        },
+        _state_at("e003"),
+        base_dir=tmp_path
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "not_found"
+
+
+def test_agent_cannot_open_category_from_future_emails(tmp_path):
+    """Through the agent loop: the denial goes back to the model and
+    nothing is written."""
+
+    email = next(
+        item for item in load_emails()
+        if item["id"] == "e021"
+    )
+
+    model = ScriptedModel([
+        {
+            "kind": "tool",
+            "name": "update_categories",
+            "args": {
+                "action": "open_main",
+                "message_ids": ["e021", "e022", "e025"],
+                "name": "מלגות",
+                "target_id": None
+            }
+        },
+        {
+            "kind": "final",
+            "answer": "Not enough arrived emails."
+        }
+    ])
+
+    def isolated_tool_runner(name, args, state):
+        return run_tool(name, args, state, base_dir=tmp_path)
+
+    result = run_message(
+        email,
+        "user_a",
+        model,
+        tool_runner=isolated_tool_runner
+    )
+
+    assert result.outcome == FINAL
+    assert result.trace[0]["error_type"] == "permission_denied"
+    assert load_memory("user_a", tmp_path).assignments == {}
