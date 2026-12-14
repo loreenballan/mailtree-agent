@@ -33,7 +33,7 @@ flowchart TD
 | `decide` | model node: checks both budgets first, then one model decision, validated by `parse_decision` | `TOOL_CALL`, `FINAL`, `CLARIFY`, `INVALID_DECISION`, `BUDGET_EXHAUSTED`, `RUN_BUDGET_EXHAUSTED`, `MODEL_ERROR` |
 | `run_tool` | tool node: allowlist, `run_tool` + `authorize()` for all five tools, pending proposals | `TOOL_DONE` (also denied / invalid / pending results, which go back to the model), `TOOL_FAILED` |
 | `ask_user` | `interrupt({"email_id", "question"})`; the answer is stored as a result the model sees | `USER_REPLIED` |
-| `finish_email` / `email_stopped` | record the outcome of the email (done, clarified, stopped with the reason and "no change made") | `EMAIL_DONE` |
+| `finish_email` / `email_stopped` | record the outcome of the email (done, clarified, or stopped with the reason and what really happened: "no change made", or the earlier writes of the email that are kept) | `EMAIL_DONE` |
 | `finish_run` / `stopped_run_budget` | terminal nodes, set the run status | `DONE`, `STOPPED_RUN_BUDGET` |
 
 Each node writes one event; `route_by_event()` reads it and the path maps `AFTER_NEXT`, `AFTER_DECIDE`, `AFTER_TOOL` choose the next node (`add_conditional_edges`). `decide → run_tool → decide` is the model–tools loop. The `@traced` decorator appends `"NODE:EVENT"` to the trace.
@@ -53,7 +53,7 @@ Nodes return partial updates, and for reducer fields only the new items. Long-te
 
 ## 3. Control flow, budgets and termination
 
-- **Step budget (policy):** at most 10 model decisions per email and 5 × N + 10 per run of N emails. `decide` checks both **before** calling the model; an email that uses its 10 decisions ends in `email_stopped` ("no change made") and the run continues; when the run budget is used up the run ends in `stopped_run_budget` and the remaining emails are not touched.
+- **Step budget (policy):** at most 10 model decisions per email and 5 × N + 10 per run of N emails. `decide` checks both **before** calling the model; an email that uses its 10 decisions ends in `email_stopped` and the run continues; when the run budget is used up the run ends in `stopped_run_budget` and the remaining emails are not touched.
 - **Termination:** every email ends in `finish_email` or `email_stopped`; the run ends in `finish_run` (inbox done) or `stopped_run_budget`. `recursion_limit` (`run_config`: 2 × run budget + 2 × N + 10) is only LangGraph's safety net.
 - **Errors:** an invalid decision goes back to the model as an error result and counts as a decision; an unknown tool is rejected, never executed; a model failure stops the email (`model_error`).
 - **Retry:** stays inside `run_tool` (one retry after a transient error; for a write only after a saved-state check). Every attempt is copied to the tool result and shown in the trace as `RUN_TOOL:ATTEMPT_FAILED(…)`, `RUN_TOOL:STATE_CHECK(…)`, `RUN_TOOL:RETRY(…)`. Retries are not model decisions.

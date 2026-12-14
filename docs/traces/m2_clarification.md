@@ -30,7 +30,7 @@ Full stream (one line per node update): `m2_clarification.jsonl`.
 
 | Email | Outcome | Steps | Text |
 |---|---|---|---|
-| e033 | clarified | 6 | e033: assigned to מלגות (c_220225e95fc14236aaa259f114f4f8c3), no sub-category |
+| e033 | clarified | 6 | e033: assigned to מלגות (c_92dbe0b6fa5a4ef6acb85fd574443228), no sub-category |
 
 Memory of `user_a` after the run:
 

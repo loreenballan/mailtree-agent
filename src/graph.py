@@ -151,6 +151,43 @@ def attempt_trace(result: dict[str, Any]) -> list[str]:
     return items
 
 
+def writes_of_email(state: GraphState) -> tuple[list[str], list[str]]:
+    """Writes of the current email that succeeded: (done, pending approval)."""
+    done, pending = [], []
+    for r in state["tool_results"]:
+        if r["tool"] not in WRITE_TOOLS or r["result"].get("status") != "ok":
+            continue
+        result = (r["result"].get("data") or {}).get("result")
+        label = f"{r['tool']} {(r.get('args') or {}).get('action')}"
+        if result == "done":
+            done.append(label)
+        elif result == "pending":
+            pending.append(label)
+    return done, pending
+
+
+def stop_outcome(state: GraphState, reason: str, message: str) -> dict[str, Any]:
+    """Outcome of an email that stopped. The text says what really happened:
+    "no change made" only if no write of this email succeeded before the stop;
+    otherwise it lists the writes that are kept (done / pending approval)."""
+    done, pending = writes_of_email(state)
+    message = message.rstrip(". ")
+    if done or pending:
+        if message.endswith("no change made"):      # the failed call itself changed nothing
+            message = message[: -len("no change made")] + "this call made no change"
+        kept = [f"{w} (done)" for w in done] + [f"{w} (pending approval)" for w in pending]
+        text = f"{reason}: {message}; earlier in this email: {', '.join(kept)}"
+    else:
+        text = f"{reason}: {message}"
+        if not text.endswith("no change made"):
+            text += "; no change made"
+    email_id = state["email_id"]
+    return {"email_id": email_id, "outcome": OUTCOME_STOPPED, "text": text,
+            "reason": reason, "steps": state["step"], "writes_done": done,
+            "pending": [p["id"] for p in state["pending_proposals"]
+                        if p.get("email_id") == email_id]}
+
+
 def _email_in_progress(state: GraphState) -> bool:
     email_id = state["email_id"]
     return bool(email_id) and all(o["email_id"] != email_id for o in state["outcomes"])
@@ -280,15 +317,7 @@ def build_graph(
             message = f"{last['tool']}: {last['result']['error']['message']}"
         else:
             message = state["decision"].get("message", "")
-        message = message.rstrip(". ")
-        text = f"{reason}: {message}"
-        if not text.endswith("no change made"):
-            text += "; no change made"
-        return {"event": EMAIL_DONE, "outcomes": [{
-            "email_id": state["email_id"], "outcome": OUTCOME_STOPPED,
-            "text": text,
-            "reason": reason, "steps": state["step"], "pending": [],
-        }]}
+        return {"event": EMAIL_DONE, "outcomes": [stop_outcome(state, reason, message)]}
 
     @traced("FINISH_RUN")
     def finish_run(state: GraphState) -> dict[str, Any]:
@@ -299,12 +328,8 @@ def build_graph(
         update: dict[str, Any] = {"event": STOPPED_RUN_BUDGET,
                                   "status": STATUS_STOPPED_RUN_BUDGET}
         if _email_in_progress(state):   # stopped in the middle of an email
-            update["outcomes"] = [{
-                "email_id": state["email_id"], "outcome": OUTCOME_STOPPED,
-                "text": f"run_budget_exhausted: {state['decision'].get('message', '')}; "
-                        f"no change made",
-                "reason": "run_budget_exhausted", "steps": state["step"], "pending": [],
-            }]
+            update["outcomes"] = [stop_outcome(state, "run_budget_exhausted",
+                                               state["decision"].get("message", ""))]
         return update
 
     g = StateGraph(GraphState)
