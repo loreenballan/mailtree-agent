@@ -455,6 +455,11 @@ change between runs and model versions.
   request limits, and `gemini-3.8-flash` was overloaded (HTTP 503, timeouts).
   When the model fails, the agent stops that message with `model_error` in the
   trace and continues with the next one.
+  One Colab run of the **graph** with Gemini (14.12.2026, commit `d2529a2`, same
+  3 emails, empty memory, notebook cell 8a): the same final decisions (all stay in
+  unclassified) in 8 / 9 / 8 decisions; write attempts that came too early were
+  denied by the permission gate (`permission_denied`) and went back to the model;
+  no model error and no budget stop. The context comparison (8b) gave the same answers.
 - **Arrival position:** an email has arrived when it comes before or at the
   current message in date order (file order for the same date). This fits the
   synthetic dataset, which has fixed dates and is processed in this order; a real

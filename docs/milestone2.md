@@ -86,6 +86,7 @@ Our Milestone 1 loop (`src/agent.py`) was a lesson-4 style state machine written
 
 `python -m pytest -q`: 356 passed on Windows (59.87 s) and in clean Colab (74.67 s), Python 3.13, LangGraph 1.3.3 (versions in `requirements.txt`). The notebook runs the graph with the mock model, stops and resumes a run and shows the traces of all paths.
 
+- Gemini is optional. One Colab run of the graph with `gemini-3.5-flash-lite` (14.12.2026, first 3 `user_a` emails) reached the same final decisions as the mock in more decisions (8 / 9 / 8 instead of 3 / 6 / 3); its early write attempts were denied by the permission gate and returned to the model. This is one run, not an accuracy evaluation.
 - `InMemorySaver` keeps checkpoints only while the Python process runs; a durable checkpointer (e.g. SQLite) is not used.
 - The CLI `--run` command still uses the Milestone 1 loop; a clarification is answered in the notebook or from Python (`resume_run`).
 - The MockModel accepts an answer only if it names exactly one of the candidate categories; otherwise the email stays unclassified.
