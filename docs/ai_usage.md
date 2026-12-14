@@ -689,29 +689,33 @@
 
 ## Milestone 2 – AI usage
 
-**Authors:** Hadeel Zoabi (Developer A), Loreen Ballan (Developer B)
+**Authors:** Hadeel Zoabi, Loreen Ballan
 
-The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Developer B used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Developer A used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below are historical results at the respective stages, not a new independent test run. The final independent review and Colab verification will be recorded separately after execution.
+The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Loreen Ballan used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Hadeel Zoabi used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below are historical results at the respective stages, not a new independent test run. The final independent review and Colab verification will be recorded separately after execution.
 
 ### Summary – Milestone 2
 
 | # | Task | Developer | Date | Tool & model | Files / output |
 |---|---|---|---|---|---|
-| 34 | LangGraph setup and version pinning | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `requirements.txt` |
-| 35 | Graph state and reducers | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/graph_state.py`, `tests/test_graph_state.py` |
-| 36 | StateGraph implementation | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/graph.py`, `src/model.py`, `tests/test_graph.py` |
-| 37 | Execution-path tests | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `tests/test_graph_paths.py` |
-| 38 | Trace generation | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/make_graph_traces.py`, `tests/test_graph_traces.py`, `docs/traces/m2_*` |
-| 39 | Colab notebook and README | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `notebooks/MailTree_demo.ipynb`, `README.md` |
-| 40 | Milestone 2 design documentation | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `docs/milestone2.md`, `tests/test_docs_graph.py` |
-| 41 | Planning and documentation review | B | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Working brief, workplan, version inquiry, M1 review |
-| 42 | Course dependency requirements review | A | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Version inquiry and handoff |
-| 43 | Execution-path specification | A | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Test specification sent outside the repository |
-| 44 | Milestone 1 documentation revision | A | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/milestone1.md` |
-| 45 | Milestone 2 progress report draft | A | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/progress_report.md` |
-| 46 | AI usage appendix preparation | A | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/ai_usage.md` |
+| 34 | LangGraph setup and version pinning | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `requirements.txt` |
+| 35 | Graph state and reducers | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/graph_state.py`, `tests/test_graph_state.py` |
+| 36 | StateGraph implementation | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/graph.py`, `src/model.py`, `tests/test_graph.py` |
+| 37 | Execution-path tests | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `tests/test_graph_paths.py` |
+| 38 | Trace generation | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/make_graph_traces.py`, `tests/test_graph_traces.py`, `docs/traces/m2_*` |
+| 39 | Colab notebook and README | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `notebooks/MailTree_demo.ipynb`, `README.md` |
+| 40 | Milestone 2 design documentation | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `docs/milestone2.md`, `tests/test_docs_graph.py` |
+| 41 | Planning and documentation review | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Working brief, workplan, version inquiry, M1 review |
+| 42 | Course dependency requirements review | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Version inquiry and handoff |
+| 43 | Execution-path specification | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Test specification sent outside the repository |
+| 44 | Milestone 1 documentation revision | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/milestone1.md` |
+| 45 | Milestone 2 progress report draft | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/progress_report.md` |
+| 46 | AI usage appendix preparation | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/ai_usage.md` |
+| 47 | Code review and regression findings | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | PR #33 review |
+| 48 | Independent Colab verification | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Notebook execution and results |
+| 49 | Stop reporting and timeline integration review | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Review of commits `140b289` and `55db9b2` |
+| 50 | Progress report and appendix update | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/progress_report.md`, `docs/ai_usage.md` |
 
-### 34. LangGraph setup and version pinning – Developer B
+### 34. LangGraph setup and version pinning – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -721,7 +725,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `requirements.txt`: `langgraph==1.3.3`, `langgraph-checkpoint==4.3.2`, `langgraph-prebuilt==1.1.3`, `langgraph-sdk==0.4.17`, `langchain-core==1.9.4`.
 - **Fixes & checks:** The assistant's shell lacked PyPI access and could not use the Windows virtual environment. Installation and pytest were run by the student locally. A smoke script outside the repository verified TypedDict state, a reducer, path maps, InMemorySaver, interrupt/resume, two threads and Mermaid output; it printed OK. Baseline: **324 passed**.
 
-### 35. Graph state and reducers – Developer B
+### 35. Graph state and reducers – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -731,7 +735,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `src/graph_state.py` (GraphState TypedDict, `append_or_reset`, `operator.add`, `new_run`, `thread_config`, budget helpers, `to_run_state`); `tests/test_graph_state.py` (8 tests).
 - **Fixes & checks:** Graph proposals carry an email ID; the adapter strips that extra field before validating the M1 Proposal model. Full suite: **332 passed**.
 
-### 36. StateGraph implementation – Developer B
+### 36. StateGraph implementation – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -741,7 +745,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `src/graph.py` (routing, `@traced`, budgets, attempt traces, `ask_user`, `start_run`, `resume_run`); `src/model.py` (`user_reply`, `resolve_reply`, answer exposed in tool results); `tests/test_graph.py` (11 tests).
 - **Fixes & checks:** Full suite: **343 passed**.
 
-### 37. Execution-path tests – Developer B
+### 37. Execution-path tests – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -751,7 +755,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `tests/test_graph_paths.py` (12 tests), including assertions for no duplicate main/proposal, one question, preserved budget, no restart, retries not counted as decisions, one scholarship main and no writes in the budget test.
 - **Fixes & checks:** Two initial failures came from a test helper that included end-of-run items in the last email's trace slice. Fixed the helper without changing graph code. Verified relevant M1 facts, including e033 arriving before e003. Full suite: **355 passed**.
 
-### 38. Trace generation – Developer B
+### 38. Trace generation – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -761,7 +765,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `src/make_graph_traces.py` using `stream_mode="updates"`, `tests/test_graph_traces.py`, ten trace files (success, clarification, transient, step_budget, threads; Markdown and JSONL).
 - **Fixes & checks:** Read checkpoint state after the stream to fix an incorrect `next=[]` interrupt line; removed duplicate stop-message text and included tool names beside RUN_TOOL lines. Checked retry/state-check records, `next=['ask_user']`, and absence of local paths or names. Full suite: **356 passed**.
 
-### 39. Colab notebook and README – Developer B
+### 39. Colab notebook and README – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -772,7 +776,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Fixes & checks:** Explained pip's message about Colab's preinstalled unused `langchain` package and removed duplicate pending proposal IDs from display. Student's clean Colab Run all: Python 3.13.18, **356 passed in 74.67 s**, every cell OK.
 - **Known limitations:** This count and time precede the additional documentation test in the next entry.
 
-### 40. Milestone 2 design documentation – Developer B
+### 40. Milestone 2 design documentation – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -782,7 +786,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** `docs/milestone2.md`, `tests/test_docs_graph.py` (diagram/path-map consistency test).
 - **Fixes & checks:** Full suite: **357 passed**, as reported by the student. No new clean Colab duration for 357 tests was supplied in the code-work summary.
 
-### 41. Planning and documentation review – Developer B
+### 41. Planning and documentation review – Loreen Ballan
 
 - **Tool & model:** Claude (Anthropic), Claude Opus 5.5
 - **Date:** 14.12.2026
@@ -792,7 +796,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** Working brief, workplan PDF, lecturer inquiry draft and review feedback outside the repository.
 - **Fixes & checks:** The partner's review confirmed the M1 figures and preserved README anchors, requested safer page length at 12 pt and the missing external-sender deferral, and subsequently approved the revised document. No additional code or test run is attributed to this planning entry.
 
-### 42. Course dependency requirements review – Developer A
+### 42. Course dependency requirements review – Hadeel Zoabi
 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 14.12.2026
@@ -803,7 +807,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Fixes & checks:** The Lesson 5 notebook uses `pip install -q -U langgraph` and has a version-check cell without saved output. The student found no published pin on the course site and reported emailing the lecturer on 14.12. The agreed fallback is to pin installed versions and test in that environment.
 - **Known limitations:** No lecturer reply was available at this stage. No claim is made that the selected pins were prescribed by the course.
 
-### 43. Execution-path specification – Developer A
+### 43. Execution-path specification – Hadeel Zoabi
 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 14.12.2026
@@ -813,7 +817,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Integrated parts:** External specification for success (e001–e003), clarification (e033 with an existing category choice), transient failure (e021/e024/e026 within the eight-email fixture), and per-email/run budget tests (10 and 25 decisions). Added thread isolation, checkpoint/resume and routing checks.
 - **Fixes & checks:** Read the actual M1 repository files and traces. Identified that the M1 MockModel asks for clarification but cannot use an answer. Used expected outcomes rather than claiming new executions. The code-work summary confirms that the specification's forbidden-action checks were incorporated into the path tests.
 
-### 44. Milestone 1 documentation revision – Developer A
+### 44. Milestone 1 documentation revision – Hadeel Zoabi
 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 14.12.2026
@@ -824,7 +828,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Fixes & checks:** Updated 314 to 324 tests, corrected arrival-filtering and cases 15–16 descriptions, distinguished nine pending results from four proposals, retained evaluation/clarification limitations, restored author names in the contribution table as agreed, and added the external-sender hint deferral. After peer feedback, shortened further and checked two pages at A4, 12 pt Carlito, 2.54 cm margins, 1.15 line spacing in LibreOffice; the partner also confirmed two pages with Word settings. Reviewed staged diff; student committed `78e9bb5`, pushed `docs/milestone-2` and reported opening the draft PR. No code files changed.
 - **Known limitations:** Markdown has no intrinsic page count; verification applies to the stated rendering settings.
 
-### 45. Milestone 2 progress report draft – Developer A
+### 45. Milestone 2 progress report draft – Hadeel Zoabi
 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 14.12.2026
@@ -835,7 +839,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Fixes & checks:** One-page layout rendered and visually checked at A4, 12 pt Carlito, 2.54 cm margins and 1.15 spacing. Student supplied the staged diff, which showed only the new report. The draft recorded 356 reported tests at the time of inspection and left independent count/time pending. The later code-work summary reports 357 tests; final figures must be reconciled after verification.
 - **Known limitations:** Independent test/Colab verification and final review are pending; the future-lesson plan is proposed, not completed work. Commit/push of this draft was not yet confirmed when this entry was prepared.
 
-### 46. AI usage appendix preparation – Developer A
+### 46. AI usage appendix preparation – Hadeel Zoabi
 
 - **Tool & model:** ChatGPT (OpenAI), GPT-6.2
 - **Date:** 14.12.2026
@@ -844,3 +848,60 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Key prompts:** Continue numbering after entry 33; use the existing entry format; preserve historical entries; distinguish assistant-generated material, student-run checks and pending verification; use descriptive task names.
 - **Integrated parts:** Draft additions to `docs/ai_usage.md`, with a separate Milestone 2 summary and entries 34–46.
 - **Fixes & checks:** Checked numbering and source-reported counts. Kept the 356-test Colab duration separate from the later 357-test result. No independent test run or code review completion is claimed. The student will review the appended text before committing it.
+
+### 47. Code review and regression findings – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 14.12.2026
+- **Purpose:** Independently review the graph implementation against the agreed design and execution-path specification.
+- **Context provided to the assistant:** Pull request #33 at commit `36732c1`, graph implementation, state schema, automated tests, traces, README and notebook.
+- **Key prompts:** Inspect the actual repository files; verify graph structure, reducers, routing, budgets, tool permissions, interrupt/resume, retry behavior and thread isolation; identify defects and missing coverage without editing the code branch.
+- **Integrated parts:** Review findings communicated for the code owner's consideration.
+- **Fixes & checks:** Reviewed the four required execution paths and the associated assertions. Identified that `email_stopped` and `stopped_run_budget` could incorrectly report "no change made" after an earlier successful write. Existing budget tests used read-only requests and did not cover this case. Also identified the need to verify the cloned branch and commit during Colab execution.
+- **Known limitations:** Findings were based on static code review. No new tests were executed during this review.
+
+### 48. Independent Colab verification – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 14.12.2026
+- **Purpose:** Independently verify that the project can run in Google Colab without an API key or local project environment.
+- **Context provided to the assistant:** Project notebook, code branch, pinned requirements and the notebook downloaded after execution.
+- **Key prompts:** Guide a clean Colab execution step by step; select the correct branch; inspect the commit, dependencies, test results and notebook outputs.
+- **Integrated parts:** Independent verification results for the progress report and final review.
+- **Fixes & checks:**
+  - The student opened the notebook from `feature/agent-state`, changed the branch setting for verification and executed Run all.
+  - Executed commit: `55db9b2abcc4ceae0cf45f4e12f4b71a777f4ed5`.
+  - Python 3.13.18; LangGraph 1.3.3; Pydantic 2.14.4; pytest 9.2.0.
+  - Independent test result: **360 passed in 80.72 seconds**.
+  - Verified clarification/resume, execution-path traces, timeline integration and context comparison.
+  - The full mailbox demo completed 36/36 emails using 145 of 190 allowed decisions.
+  - Gemini remained disabled; no API key was required.
+- **Known limitations:** The result applies to the tested commit, not the later 364-test revision. Final verification on the merged main branch remains pending.
+
+### 49. Stop reporting and timeline integration review – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 14.12.2026
+- **Purpose:** Review the code owner's regression fix and verify integration of the timeline tools with the graph and existing permission gate.
+- **Context provided to the assistant:** Partner's update, commits `140b289` and `55db9b2`, `src/graph.py`, `src/model.py`, `src/tools.py`, `src/permissions.py`, new tests and timeline trace.
+- **Key prompts:** Verify whether stop outcomes accurately describe earlier writes and pending proposals; identify missing regression cases; check timeline integration against the M1 permission rules.
+- **Integrated parts:** Review findings for the code owner; no production code changed by this student.
+- **Fixes & checks:**
+  - Reviewed the partner's `stop_outcome` implementation and four regression tests covering successful writes followed by email budget exhaustion, model error, run budget exhaustion, and a stop without writes.
+  - Confirmed from code inspection that earlier successful writes and pending proposal IDs are retained in stopped outcomes.
+  - Reviewed the three timeline integration tests: event creation/update, rejection of an unsupported date and protection of manual events through pending approval.
+  - Verified that timeline decisions are scripted but tool execution, validation, permissions and memory are real.
+  - Recommended additional regression coverage for a successful write followed by tool failure, a pending proposal followed by a stop, and an explicit event ID preservation assertion.
+  - The partner reported **364 passed** after the regression fix.
+- **Known limitations:** The additional test suggestions are not recorded as implemented. The 364-test result has not been independently reproduced. Final Colab verification is deferred until both pull requests are merged.
+
+### 50. Progress report and appendix update – Hadeel Zoabi
+
+- **Tool & model:** ChatGPT (OpenAI), GPT-6.2
+- **Date:** 14.12.2026
+- **Purpose:** Update the milestone documentation after the independent execution and code review.
+- **Context provided to the assistant:** Existing progress report, AI usage appendix, review findings, partner's reported results and independent Colab results.
+- **Key prompts:** Record completed work accurately; distinguish independently verified results from partner-reported results; retain the one-page report requirement; preserve historical AI usage entries.
+- **Integrated parts:** Updated `docs/progress_report.md` and additions to `docs/ai_usage.md`.
+- **Fixes & checks:** Recorded the 360-test independent Colab result separately from the later reported 364-test result. Added timeline integration, stop reporting corrections and updated contributions. Reviewed the progress report's staged diff.
+- **Known limitations:** Final page-count verification, the complete milestone requirement checklist, peer approval and merged-main verification remain pending.
