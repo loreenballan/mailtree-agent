@@ -70,6 +70,8 @@ All paths have automated tests in `tests/test_graph_paths.py` (mock or scripted 
 | (c) Transient failure | first 8 `user_a` emails, injected timeouts | read: timeout → retry ok; write: timeout → state check → retry ok (the main is created once); a write that fails twice → `TOOL_FAILED` → `email_stopped`, e026 unchanged, the next emails continue | `m2_transient` |
 | (d) Step budget | ScriptedModel that never finishes | e001: 10 decisions → `DECIDE:BUDGET_EXHAUSTED` → `email_stopped`; e001–e003: 10 + 10 + 5 = 25 decisions → `DECIDE:RUN_BUDGET_EXHAUSTED` → `stopped_run_budget`. No write | `m2_step_budget` |
 
+**All five tools run through the graph.** The paths above use the three classification tools; the two timeline tools are shown in `tests/test_graph_timeline.py` and the trace `m2_timeline` (ScriptedModel, because MockModel has no timeline rules; tools and gate are real): e003 creates the exam event (20.01.2027) with `check_timeline` + `update_timeline`, e005 moves it to 25.01.2027 using the event id returned by `check_timeline`; a date that is not in the source is denied, and changing a manual event waits for the user's approval.
+
 The tests also check the full transitions table against the path maps, the `recursion_limit` safety net, and a full `user_a` run (36 emails) that gives the same outcomes, steps and memory as the Milestone 1 loop.
 
 ## 5. Checkpointer and threads

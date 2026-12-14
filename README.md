@@ -125,6 +125,7 @@ The four graph paths (success, clarification with `interrupt` + resume, transien
 failure, step budget) are in `tests/test_graph_paths.py`, together with stop &
 resume from a new graph object, two separate threads, the transitions table and a
 full `user_a` run that must give the same results as the Milestone 1 loop.
+`tests/test_graph_timeline.py` runs the two timeline tools through the graph.
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short
@@ -513,7 +514,8 @@ change between runs and model versions.
 - [AI usage appendix](docs/ai_usage.md)
 - [Graph traces](docs/traces/), one per path: `m2_success`, `m2_clarification`
   (interrupt + resume), `m2_transient` (retry / controlled stop), `m2_step_budget`,
-  `m2_threads` (two conversations + resume from a new graph object)
+  `m2_timeline` (the two timeline tools through the graph), `m2_threads` (two
+  conversations + resume from a new graph object)
 - [Milestone 1 traces](docs/traces/): `normal_run` (whole mailbox) and
   `transient_failure` (injected timeouts: retry ok, and a write that fails
   twice and stops the message)

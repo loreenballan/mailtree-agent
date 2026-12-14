@@ -371,6 +371,10 @@ class ScriptedModel:
 
     After the script ends it repeats the last decision, so a test can check
     that the step budget stops a model that never finishes.
+
+    A decision may also be a function (state, email) -> decision, for a value
+    that only a tool result can give, e.g. the event_id that check_timeline
+    returns (ids are created by code, never written into the script).
     """
 
     def __init__(self, decisions: list[Any]):
@@ -382,7 +386,7 @@ class ScriptedModel:
     def decide(self, state: RunState, email: dict[str, Any]) -> Any:
         decision = self.decisions[min(self.calls, len(self.decisions) - 1)]
         self.calls += 1
-        return decision
+        return decision(state, email) if callable(decision) else decision
 
 
 def get_model(name: str = "mock", *, base_dir: Path | str = RUNTIME_DIR) -> Model:

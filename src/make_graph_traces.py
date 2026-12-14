@@ -9,6 +9,8 @@ One file pair per path (m2_<path>.jsonl + m2_<path>.md):
                  then success, and one email that stops after a failed retry
   step_budget    a model that never finishes: 10 decisions per email, then
                  the run budget (5 x N + 10) stops the run
+  timeline       the two timeline tools through the graph (scripted decisions):
+                 e003 creates the exam event, e005 moves its date
   threads        two separate conversations (user_a, user_b) in one
                  checkpointer; user_a is paused and resumed from a new graph
                  object while user_b runs
@@ -276,6 +278,47 @@ def step_budget(base_dir: Path) -> tuple[Recorder, str]:
     return rec, md
 
 
+def timeline(base_dir: Path) -> tuple[Recorder, str]:
+    rec = Recorder("timeline")
+    course, title = "מבני נתונים", "Final exam"
+
+    def check(date_text, source_id):
+        return {"kind": "tool", "name": "check_timeline", "args": {
+            "course": course, "type": "exam", "title": title,
+            "date_text": date_text, "source_id": source_id}}
+
+    def write(action, date, sources, event_id=None):
+        return {"kind": "tool", "name": "update_timeline", "args": {
+            "action": action, "event_id": event_id, "course": course, "type": "exam",
+            "title": title, "date": date, "sources": sources}}
+
+    def update_found(state, email):   # the event id comes from check_timeline (code)
+        found = [r for r in state.tool_results if r["tool"] == "check_timeline"][-1]
+        return write("update", "2027-01-25", ["e005"],
+                     found["result"]["data"]["events"][0]["event_id"])
+
+    model = ScriptedModel([
+        check("20.01.2027", "e003"), write("create", "2027-01-20", ["e003"]),
+        {"kind": "final", "answer": "e003: exam on 20.01.2027 added to the timeline"},
+        check("25.01.2027", "e005"), update_found,
+        {"kind": "final", "answer": "e005: exam moved to 25.01.2027"},
+    ])
+    graph = _graph(base_dir, model=model)
+    state = new_run("user_a", ["e003", "e005"], run_id="timeline")
+    config = run_config(state)
+    rec.stream(graph, state, config)
+    memory = load_memory("user_a", base_dir)
+    extra = ["Timeline of `user_a` after the run:", ""]
+    extra += [f"- {e.course} – {e.type} “{e.title}”: {e.date} (sources: {', '.join(e.sources)})"
+              for e in memory.timeline]
+    md = _md("timeline tools through the graph",
+             "ScriptedModel (MockModel has no timeline rules), real tools and permission "
+             "gate, empty memory. Inbox: e003 (exam on 20.01.2027), e005 (the exam moved "
+             "to 25.01.2027). The update uses the event id returned by `check_timeline`.",
+             rec, [_final(graph, config)], extra + [""])
+    return rec, md
+
+
 def threads(base_dir: Path) -> tuple[Recorder, str]:
     rec = Recorder("threads")
     saver = InMemorySaver()
@@ -300,7 +343,7 @@ def threads(base_dir: Path) -> tuple[Recorder, str]:
 
 
 PATHS = {"success": success, "clarification": clarification, "transient": transient,
-         "step_budget": step_budget, "threads": threads}
+         "step_budget": step_budget, "timeline": timeline, "threads": threads}
 
 
 def write_all(out_dir: Path = TRACES_DIR) -> list[Path]:

@@ -23,6 +23,9 @@ def test_trace_files_for_every_path(tmp_path):
     assert "RUN_TOOL:TOOL_FAILED" in traces["transient"]
     assert "DECIDE:BUDGET_EXHAUSTED" in traces["step_budget"]
     assert "STOPPED_RUN_BUDGET:STOPPED_RUN_BUDGET" in traces["step_budget"]
+    timeline_md = (tmp_path / "m2_timeline.md").read_text(encoding="utf-8")
+    assert "(check_timeline)" in timeline_md and "(update_timeline, done)" in timeline_md
+    assert "2027-01-25 (sources: e003, e005)" in timeline_md
     threads = [json.loads(l)["thread_id"] for l in
                (tmp_path / "m2_threads.jsonl").read_text(encoding="utf-8").splitlines()]
     assert {"user_a:conv", "user_b:conv"} <= set(threads)

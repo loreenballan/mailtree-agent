@@ -79,8 +79,8 @@ Full stream (one line per node update): `m2_threads.jsonl`.
 
 | Email | Outcome | Steps | Text |
 |---|---|---|---|
-| e033 | clarified | 6 | e033: assigned to מלגות (c_6fa07568ddbc4d6689a55b023035e0b9), no sub-category |
-| e003 | done | 6 | e003: propose_sub waits for user approval (proposal p_294245e6e2574d7dbab0b7191dc5b8d2) |
+| e033 | clarified | 6 | e033: assigned to מלגות (c_4a0428ce94e6465ea2feabe7a83e66bc), no sub-category |
+| e003 | done | 6 | e003: propose_sub waits for user approval (proposal p_9df1b5409475497bad59985f1debf8b5) |
 
 ## Outcomes – thread `user_b:conv` (status DONE, 15/30 decisions)
 
