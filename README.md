@@ -119,6 +119,7 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 | Environment | Passed tests | Duration |
 |---|---:|---:|
 | Windows | 356 | 59.87s |
+| Google Colab | 356 | 74.67s |
 
 The four graph paths (success, clarification with `interrupt` + resume, transient
 failure, step budget) are in `tests/test_graph_paths.py`, together with stop &
