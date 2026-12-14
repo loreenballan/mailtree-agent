@@ -1,4 +1,4 @@
-# AI Usage Appendix – Milestone 1
+# AI Usage Appendix – Milestones 1–2
  
 **Project:** MailTree AI
 **Authors:** Hadeel Zoabi, Loreen Ballan
@@ -691,7 +691,7 @@
 
 **Authors:** Hadeel Zoabi, Loreen Ballan
 
-The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Loreen Ballan used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Hadeel Zoabi used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below are historical results at the respective stages, not a new independent test run. The final independent review and Colab verification will be recorded separately after execution.
+The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Loreen Ballan used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Hadeel Zoabi used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below reflect historical results at the respective stages. Independent verification and partner-reported results are identified separately. Final verification on the merged main branch remains pending.
 
 ### Summary – Milestone 2
 
@@ -714,6 +714,10 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 | 48 | Independent Colab verification | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Notebook execution and results |
 | 49 | Stop reporting and timeline integration review | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Review of commits `140b289` and `55db9b2` |
 | 50 | Progress report and appendix update | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | `docs/progress_report.md`, `docs/ai_usage.md` |
+| 51 | Requirements audit and timeline tools through the graph | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Timeline tests, traces, model, README, notebook |
+| 52 | Real outcome of a stopped email | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `src/graph.py`, `tests/test_graph_stops.py`, documentation |
+| 53 | Additional regression tests | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `tests/test_graph_stops.py`, `tests/test_graph_timeline.py` |
+| 54 | Real Gemini run of the graph | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Colab execution, `README.md`, `docs/milestone2.md` |
 
 ### 34. LangGraph setup and version pinning – Loreen Ballan
 
@@ -794,7 +798,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Context provided to the assistant:** Course requirements, project decisions and documentation.
 - **Key prompts:** Prepare a working brief and workplan, formulate a version inquiry, and fact-check the shortened M1 document and its page count.
 - **Integrated parts:** Working brief, workplan PDF, lecturer inquiry draft and review feedback outside the repository.
-- **Fixes & checks:** The partner's review confirmed the M1 figures and preserved README anchors, requested safer page length at 12 pt and the missing external-sender deferral, and subsequently approved the revised document. No additional code or test run is attributed to this planning entry.
+- **Fixes & checks:** Loreen's review (with the assistant) confirmed the M1 figures and preserved README anchors, requested a safer page length at 12 pt and the missing external-sender deferral; the revised document was approved. No additional code or test run is attributed to this planning entry.
 
 ### 42. Course dependency requirements review – Hadeel Zoabi
 
@@ -836,7 +840,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Context provided to the assistant:** Milestone requirements, team workplan and code-branch `requirements.txt`, `docs/milestone2.md`, graph and path-test files.
 - **Key prompts:** Keep the report to one page; distinguish reported implementation/test results from independent verification; propose remaining work without claiming unmeasured accuracy.
 - **Integrated parts:** Draft `docs/progress_report.md`; local review exports outside the repository.
-- **Fixes & checks:** One-page layout rendered and visually checked at A4, 12 pt Carlito, 2.54 cm margins and 1.15 spacing. Student supplied the staged diff, which showed only the new report. The draft recorded 356 reported tests at the time of inspection and left independent count/time pending. The later code-work summary reports 357 tests; final figures must be reconciled after verification.
+- **Fixes & checks:** Student supplied the staged diff, which showed only the new report. The draft recorded 356 reported tests at the time of inspection and left independent count/time pending. The later code-work summary reports 357 tests; final figures must be reconciled after verification.
 - **Known limitations:** Independent test/Colab verification and final review are pending; the future-lesson plan is proposed, not completed work. Commit/push of this draft was not yet confirmed when this entry was prepared.
 
 ### 46. AI usage appendix preparation – Hadeel Zoabi
@@ -893,7 +897,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
   - Verified that timeline decisions are scripted but tool execution, validation, permissions and memory are real.
   - Recommended additional regression coverage for a successful write followed by tool failure, a pending proposal followed by a stop, and an explicit event ID preservation assertion.
   - The partner reported **364 passed** after the regression fix.
-- **Known limitations:** The additional test suggestions are not recorded as implemented. The 364-test result has not been independently reproduced. Final Colab verification is deferred until both pull requests are merged.
+- **Known limitations:** The additional regression test suggestions were subsequently implemented in entry 53. The 364-test result was not independently reproduced by Hadeel. Final Colab verification is deferred until both pull requests are merged.
 
 ### 50. Progress report and appendix update – Hadeel Zoabi
 
@@ -904,4 +908,72 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Key prompts:** Record completed work accurately; distinguish independently verified results from partner-reported results; retain the one-page report requirement; preserve historical AI usage entries.
 - **Integrated parts:** Updated `docs/progress_report.md` and additions to `docs/ai_usage.md`.
 - **Fixes & checks:** Recorded the 360-test independent Colab result separately from the later reported 364-test result. Added timeline integration, stop reporting corrections and updated contributions. Reviewed the progress report's staged diff.
-- **Known limitations:** Final page-count verification, the complete milestone requirement checklist, peer approval and merged-main verification remain pending.
+- Following peer review, the progress report was shortened, the updated success metric was explicitly labelled, unchanged tools were documented, and the reported 367-test Colab result and limited Gemini run were added. The student verified a one-page layout in Word using A4, Calibri 12 pt, 2.54 cm margins, 1.15 line spacing, and paragraph spacing of 0 pt before and 3 pt after.
+- **Known limitations:** The page count depends on rendering settings. Final page-count verification after updating the final results, the complete requirement checklist, peer approval and merged-main verification remain pending.
+
+### 51. Requirements audit and timeline tools through the graph – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 14.12.2026
+- **Purpose:** Check the repository item by item against the official Milestone 2 instructions, then close the gaps that were found.
+- **Context provided to the assistant:** The Milestone 2 instructions (PDF, all 4 pages), the repository at `36732c1`, and the open pull requests #33 and #34.
+- **Key prompts:**
+  - Go through every one of the 7 components, the rubric and the pre-submission checklist.
+  - For each item, say whether it is complete and give a strict, realistic grade per rubric criterion. Check only; do not change code.
+  - Then: close the gaps, with a target grade of 100.
+- **Integrated parts:**
+  - `tests/test_graph_timeline.py` (3 tests through the graph):
+    - e003 creates the exam event and e005 updates it;
+    - a date that is not in the source is denied;
+    - a change to a manual event waits for approval.
+  - Trace `docs/traces/m2_timeline.*` and the timeline scenario in `src/make_graph_traces.py`.
+  - `src/model.py`: `ScriptedModel` accepts a function as a decision, because the event id comes from the `check_timeline` result.
+  - A paragraph in `docs/milestone2.md` and updates to `README.md` and the notebook.
+  - Commit `55db9b2`.
+- **Fixes & checks:**
+  - The audit found that `check_timeline` and `update_timeline` had never run through the graph (MockModel has no timeline rules), although the instructions require the graph to integrate all approved tools.
+  - A scan of the commit history found no keys and no personal data.
+  - Full suite: **360 passed**.
+  - The regenerated traces differ from the previous ones only in generated ids.
+
+### 52. Real outcome of a stopped email – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 14.12.2026
+- **Purpose:** Fix the defect found in the partner's code review (entry 47): a stopped email always reported "no change made", even after an earlier successful write.
+- **Context provided to the assistant:** The partner's review notes, `src/graph.py` and the existing stop tests.
+- **Key prompts:** Report what really happened when an email stops: "no change made" only when no write of that email succeeded; otherwise list the writes that are kept. Add regression tests for writes followed by each kind of stop.
+- **Integrated parts:**
+  - `src/graph.py`: `stop_outcome()` is used by `email_stopped` and `stopped_run_budget`. The outcome now has a `writes_done` field, and its `pending` field holds the email's pending proposal ids (before, this list was always empty).
+  - `tests/test_graph_stops.py` (4 tests): a write followed by the email budget, by a model error, and by the run budget; and a stop without any write.
+  - Wording in `docs/milestone2.md`; regenerated traces.
+  - Commit `140b289`.
+- **Fixes & checks:**
+  - The empty `pending` list of a stopped outcome was found and fixed together with the reported defect.
+  - The transient trace still reports "no change made" for e026, which is correct because e026 made no write.
+  - Full suite: **364 passed**.
+
+### 53. Additional regression tests from the partner's review – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 14.12.2026
+- **Purpose:** Add the three test cases that the partner recommended in entry 49.
+- **Key prompts:** Add the partner's suggested cases with real tools and real memory.
+- **Integrated parts:**
+  - `tests/test_graph_stops.py`:
+    - a successful timeline write followed by `tool_failed` (injected timeouts on the second write);
+    - a pending proposal followed by email-budget exhaustion or by a model error (parametrized).
+  - `tests/test_graph_timeline.py`: an assertion that the event id is unchanged after the update.
+- **Fixes & checks:**
+  - After `tool_failed`, the outcome says "this call made no change" and lists the earlier write, and memory holds only the first event.
+  - After the stop, the pending proposal is still pending in memory and its id is in the outcome.
+  - Full suite on Windows: **367 passed in 75.46 s**.
+
+### 54. Real Gemini run of the graph – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5 for the steps and the documentation; the run itself used Gemini `gemini-3.5-flash-lite` (free tier) as the agent's model.
+- **Date:** 14.12.2026
+- **Purpose:** Check that the notebook also runs the graph with the real model when a key is set in Colab Secrets, as the instructions require.
+- **Key prompts:** Run the notebook's Gemini cells (8a, 8b) once on the code branch with the key from Colab Secrets, and record the result honestly.
+- **Integrated parts:** A paragraph in the README limitations and a line in `docs/milestone2.md` section 7 (commit `4227008`). No code change.
+- **Fixes & checks:** Clean Colab run on commit `d2529a2` with `USE_GEMINI = True`: 367 passed in 81.81 s; 8a: e021, e030 and e022 done in 8 / 9 / 8 decisions with the same final decisions as the mock; early write attempts denied by the permission gate (`permission_denied`) and returned to the model; no model error and no budget stop; 8b: same context-comparison answers as in M1. One run on 3 emails, not an accuracy evaluation; the key was never printed or committed.
