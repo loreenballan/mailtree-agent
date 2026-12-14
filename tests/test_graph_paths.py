@@ -111,6 +111,8 @@ def test_success_path_e003_opens_main_and_proposes_sub(tmp_path):
     # the sub-category was only proposed: nothing created without approval
     assert not [c for c in memory.categories if c.parent_id is not None]
     assert [p.status for p in memory.proposals] == ["pending"]
+    assert [p.name for p in memory.proposals] == ["מבני נתונים"]     # no duplicate proposal
+    assert [c.name for c in memory.categories].count("קורסים") == 1  # no duplicate main
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +130,8 @@ def test_missing_info_pauses_with_interrupt_and_writes_nothing(tmp_path):
     assert snapshot.next == ("ask_user",)
     assert snapshot.values["trace"][-1] == "DECIDE:CLARIFY"
     assert all(o["email_id"] != "e033" for o in snapshot.values["outcomes"])
+    steps_at_pause = snapshot.values["step"]
+    done_before = snapshot.values["outcomes"]
     # nothing was written for e033 before the user answered
     before = load_memory("user_a", tmp_path)
     assert before.assignments.get("e033") is None or \
@@ -141,6 +145,12 @@ def test_missing_info_pauses_with_interrupt_and_writes_nothing(tmp_path):
     assert final["replies"] == ["מלגות"]
     trace = _email_trace(final, "e033")
     assert trace[trace.index("DECIDE:CLARIFY") + 1] == "ASK_USER:USER_REPLIED"
+    assert trace.count("DECIDE:CLARIFY") == 1                  # asked once, not again
+    assert e033["steps"] > steps_at_pause                      # budget not reset on resume
+    assert final["outcomes"][:len(done_before)] == done_before  # run not restarted
+    assert final["trace"].count("NEXT_EMAIL:EMAIL_READY") == len(inbox)
+    answers = [r for r in final["tool_results"] if r["tool"] == "ask_user"]
+    assert [a["result"]["data"]["answer"] for a in answers] == ["מלגות"]  # in the context
     # the decision after the reply used it: e033 is now in מלגות
     after = load_memory("user_a", tmp_path)
     scholarships = next(c for c in after.categories if c.name == "מלגות")
@@ -223,19 +233,31 @@ def test_transient_failures_retry_or_stop_one_email(tmp_path, monkeypatch):
     assert e026["text"].endswith("no change made")
     assert "RUN_TOOL:TOOL_FAILED" in _email_trace(out, "e026")
     assert _email_trace(out, "e026")[-1] == "EMAIL_STOPPED:EMAIL_DONE"
+    assert any(i.startswith("RUN_TOOL:STATE_CHECK(") for i in _email_trace(out, "e026"))
+    assert _outcome(out, "e021")["steps"] == 3     # the retry is not a model decision
     after = inbox[inbox.index("e026") + 1:]
     assert [o["email_id"] for o in out["outcomes"]][-len(after):] == after
     memory = load_memory("user_a", tmp_path)
     assert memory.assignments.get("e026") is None or \
         memory.assignments["e026"].category_id == UNCLASSIFIED
+    scholarships = [c for c in memory.categories if c.name == "מלגות"]
+    assert len(scholarships) == 1                  # the recovered write applied once
+    members = {m for m, a in memory.assignments.items() if a.category_id == scholarships[0].id}
+    assert members == {"e021", "e022", "e024"}     # duplicate e023 not counted
 
 
 # ---------------------------------------------------------------------------
 # (d) step budget
 # ---------------------------------------------------------------------------
+def _assert_no_write(base_dir):
+    memory = load_memory("user_a", base_dir)
+    assert [c.name for c in memory.categories] == ["פרסומות"]
+    assert not memory.assignments and not memory.proposals and not memory.timeline
+
+
 def test_email_budget_stops_after_ten_decisions(tmp_path):
     model = ScriptedModel([READ_FOREVER])
-    inbox = [e["id"] for e in by_arrival("user_a")[:2]]
+    inbox = ["e001", "e002"]
     out, _ = start_run(_graph(tmp_path, model), new_run("user_a", inbox, run_id="budget"))
 
     assert out["status"] == STATUS_DONE   # each email stops; the run itself ends normally
@@ -247,11 +269,12 @@ def test_email_budget_stops_after_ten_decisions(tmp_path):
         assert trace.count("DECIDE:TOOL_CALL") == 10
         assert trace[-2:] == ["DECIDE:BUDGET_EXHAUSTED", "EMAIL_STOPPED:EMAIL_DONE"]
     assert out["run_steps"] == 20 and model.calls == 20
+    _assert_no_write(tmp_path)
 
 
 def test_run_budget_stops_in_the_middle_of_an_email(tmp_path):
     model = ScriptedModel([READ_FOREVER])
-    inbox = [e["id"] for e in by_arrival("user_a")[:3]]   # budget 5 x 3 + 10 = 25
+    inbox = ["e001", "e002", "e003"]                      # budget 5 x 3 + 10 = 25
     out, _ = start_run(_graph(tmp_path, model), new_run("user_a", inbox, run_id="runbudget"))
 
     assert out["status"] == STATUS_STOPPED_RUN_BUDGET and out["run_steps"] == 25
@@ -259,6 +282,8 @@ def test_run_budget_stops_in_the_middle_of_an_email(tmp_path):
     assert last["reason"] == "run_budget_exhausted" and last["steps"] == 5
     assert out["trace"][-2:] == ["DECIDE:RUN_BUDGET_EXHAUSTED",
                                  "STOPPED_RUN_BUDGET:STOPPED_RUN_BUDGET"]
+    assert model.calls == 25                              # no 26th decision
+    _assert_no_write(tmp_path)
 
 
 def test_run_budget_used_up_between_emails_leaves_the_rest_untouched(tmp_path):

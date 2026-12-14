@@ -280,9 +280,13 @@ def build_graph(
             message = f"{last['tool']}: {last['result']['error']['message']}"
         else:
             message = state["decision"].get("message", "")
+        message = message.rstrip(". ")
+        text = f"{reason}: {message}"
+        if not text.endswith("no change made"):
+            text += "; no change made"
         return {"event": EMAIL_DONE, "outcomes": [{
             "email_id": state["email_id"], "outcome": OUTCOME_STOPPED,
-            "text": f"{reason}: {message}; no change made",
+            "text": text,
             "reason": reason, "steps": state["step"], "pending": [],
         }]}
 
