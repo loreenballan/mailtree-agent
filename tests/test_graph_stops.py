@@ -4,11 +4,14 @@
 after a successful write the outcome lists the write that is kept.
 """
 
+import pytest
+
+from src import tools
 from src.agent import load_emails
 from src.graph import build_graph, start_run
 from src.graph_state import OUTCOME_STOPPED, STATUS_STOPPED_RUN_BUDGET, new_run
 from src.model import ScriptedModel
-from src.state import load_memory
+from src.state import MailboxMemory, TimelineEvent, load_memory, new_event_id, save_memory
 from src.tools import run_tool
 
 ADS = ["e026", "e028", "e027"]          # three ads of user_a, in arrival order
@@ -26,10 +29,11 @@ def _assign_then(next_decision):
     return decide
 
 
-def _run(tmp_path, inbox, decide, run_id):
-    def runner(name, args, state):
+def _run(tmp_path, inbox, decide, run_id, runner=None):
+    def real_runner(name, args, state):
         return run_tool(name, args, state, base_dir=tmp_path)
-    graph = build_graph(load_emails("user_a"), ScriptedModel([decide]), tool_runner=runner)
+    model = ScriptedModel(decide if isinstance(decide, list) else [decide])
+    graph = build_graph(load_emails("user_a"), model, tool_runner=runner or real_runner)
     out, _ = start_run(graph, new_run("user_a", inbox, run_id=run_id))
     return out
 
@@ -79,3 +83,67 @@ def test_stop_without_a_write_still_says_no_change_made(tmp_path):
     [o] = out["outcomes"]
     assert o["writes_done"] == [] and o["text"].endswith("no change made")
     assert _category(tmp_path, "e026") is None
+
+
+COURSE = "מבני נתונים"
+READ = {"kind": "tool", "name": "get_categories", "args": {}}
+
+
+def _exam(title):
+    return {"kind": "tool", "name": "update_timeline", "args": {
+        "action": "create", "event_id": None, "course": COURSE, "type": "exam",
+        "title": title, "date": "2027-01-20", "sources": ["e003"]}}
+
+
+def test_tool_failed_after_a_successful_write(tmp_path, monkeypatch):
+    # 1st write of e003 is saved; the 2nd write times out twice -> tool_failed
+    calls = {"n": 0}
+    fails_left = {"n": 0}
+    real_execute = tools._execute_with_timeout
+
+    def execute(name, args, state, base_dir):
+        if fails_left["n"] > 0:
+            fails_left["n"] -= 1
+            return tools.err("timeout", "Injected timeout (test).", retryable=True)
+        return real_execute(name, args, state, base_dir)
+
+    def runner(name, args, state):
+        if name == "update_timeline":
+            calls["n"] += 1
+            fails_left["n"] = 2 if calls["n"] == 2 else 0
+        return run_tool(name, args, state, base_dir=tmp_path)
+
+    monkeypatch.setattr(tools, "_execute_with_timeout", execute)
+    out = _run(tmp_path, ["e003"], [_exam("Final exam"), _exam("Exam second sitting"), READ],
+               "failed-after-write", runner=runner)
+
+    [o] = out["outcomes"]
+    assert o["reason"] == "tool_failed" and o["writes_done"] == ["update_timeline create"]
+    assert "this call made no change" in o["text"]
+    assert o["text"].endswith("earlier in this email: update_timeline create (done)")
+    assert [e.title for e in load_memory("user_a", tmp_path).timeline] == ["Final exam"]
+
+
+@pytest.mark.parametrize("stop", ["budget", "model_error"])
+def test_pending_proposal_then_stop_keeps_the_proposal(tmp_path, stop):
+    event = TimelineEvent(event_id=new_event_id(), course=COURSE, type="exam",
+                          title="Final exam", date="2027-01-20", sources=["e003"], manual=True)
+    save_memory(MailboxMemory(user_id="user_a", timeline=[event]), tmp_path)
+    change = {"kind": "tool", "name": "update_timeline", "args": {
+        "action": "update", "event_id": event.event_id, "course": COURSE, "type": "exam",
+        "title": "Final exam", "date": "2027-01-25", "sources": ["e005"]}}
+
+    def broken(state, email):
+        raise RuntimeError("model unavailable")
+
+    out = _run(tmp_path, ["e005"], [change, READ if stop == "budget" else broken],
+               f"pending-{stop}")
+
+    [o] = out["outcomes"]
+    assert o["reason"] == ("budget_exhausted" if stop == "budget" else "model_error")
+    [proposal] = out["pending_proposals"]
+    assert o["pending"] == [proposal["id"]] and o["writes_done"] == []
+    assert o["text"].endswith("earlier in this email: update_timeline update (pending approval)")
+    memory = load_memory("user_a", tmp_path)
+    assert [(p.id, p.status) for p in memory.proposals] == [(proposal["id"], "pending")]
+    assert memory.timeline[0].date == "2027-01-20"        # still waits for the user

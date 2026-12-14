@@ -69,6 +69,8 @@ def test_timeline_tools_create_then_update_through_the_graph(tmp_path):
     [event] = load_memory("user_a", tmp_path).timeline
     assert (event.course, event.type, event.title) == (COURSE, "exam", TITLE)
     assert event.date == "2027-01-25" and event.sources == ["e003", "e005"]   # one event, updated
+    found_before_update = out["tool_results"][0]["result"]["data"]["events"][0]["event_id"]
+    assert event.event_id == found_before_update          # the update kept the event's identity
 
 
 def test_timeline_date_not_in_source_is_denied_through_the_graph(tmp_path):
