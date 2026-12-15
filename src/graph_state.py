@@ -57,7 +57,8 @@ STOPPED_RUN_BUDGET = "STOPPED_RUN_BUDGET"
 # Outcome of one email (state["outcomes"])
 OUTCOME_DONE = "done"            # final answer (also "waits for approval")
 OUTCOME_CLARIFIED = "clarified"  # final answer after the user replied
-OUTCOME_STOPPED = "stopped"      # budget / tool failure / model error, no change made
+OUTCOME_STOPPED = "stopped"      # budget / tool failure / model error; the text says
+                                 # what was kept ("no change made" or earlier writes)
 
 # Final run status (state["status"])
 STATUS_RUNNING = "RUNNING"

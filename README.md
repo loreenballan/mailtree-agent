@@ -50,7 +50,9 @@ the step budgets (10 decisions per email, 5 × N + 10 per run), and a real
 `interrupt()` when the model asks the user. A checkpointer (`InMemorySaver`)
 keeps each run under its `thread_id` (`<user_id>:<run_id>`), so a stopped run is
 resumed with `Command(resume=answer)`. The tools, the permission gate, memory and
-the models are the Milestone 1 code, unchanged; the Milestone 1 loop
+the models are the Milestone 1 code (two small additions: the MockModel uses the
+user's answer to a clarification, and ScriptedModel accepts a function as a
+decision, for ids that only a tool result gives); the Milestone 1 loop
 (`src/agent.py`) stays in the repo for comparison. Design, diagram and paths:
 [docs/milestone2.md](docs/milestone2.md).
 
@@ -118,14 +120,15 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 356 | 59.87s |
-| Google Colab | 356 | 74.67s |
+| Windows | 367 | 75.46s |
+| Google Colab | 367 | 81.81s |
 
 The four graph paths (success, clarification with `interrupt` + resume, transient
 failure, step budget) are in `tests/test_graph_paths.py`, together with stop &
 resume from a new graph object, two separate threads, the transitions table and a
 full `user_a` run that must give the same results as the Milestone 1 loop.
-`tests/test_graph_timeline.py` runs the two timeline tools through the graph.
+`tests/test_graph_timeline.py` runs the two timeline tools through the graph, and
+`tests/test_graph_stops.py` checks that a stopped email reports the writes it kept.
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short

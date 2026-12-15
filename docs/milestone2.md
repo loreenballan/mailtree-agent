@@ -2,7 +2,7 @@
 
 **Loreen Ballan · Hadeel Zoabi** · AI Agents, Semester A 2026/27 · the graded commit ID is given in the course submission.
 
-The Milestone 1 agent loop now runs as a LangGraph `StateGraph` (`src/graph.py`, state in `src/graph_state.py`). Everything else is the tested Milestone 1 code, unchanged: the five tools and `run_tool` (validation, 10 s timeout, one retry, write state check), the permission gate `authorize()`, `MailboxMemory`, and the models (MockModel by default, ScriptedModel in tests, optional Gemini). The graph calls them through one adapter, `to_run_state()`. The Milestone 1 loop (`src/agent.py`) stays in the repo for the comparison in section 6.
+The Milestone 1 agent loop now runs as a LangGraph `StateGraph` (`src/graph.py`, state in `src/graph_state.py`). Everything else is the tested Milestone 1 code: the five tools and `run_tool` (validation, 10 s timeout, one retry, write state check), the permission gate `authorize()`, `MailboxMemory`, and the models (MockModel by default, ScriptedModel in tests, optional Gemini). Only two small additions were made to the models: the MockModel uses the user's answer to a clarification, and ScriptedModel accepts a function as a decision (for an id that only a tool result gives). The graph calls them through one adapter, `to_run_state()`. The Milestone 1 loop (`src/agent.py`) stays in the repo for the comparison in section 6.
 
 ## 1. Graph
 
@@ -84,7 +84,7 @@ Our Milestone 1 loop (`src/agent.py`) was a lesson-4 style state machine written
 
 ## 7. Tests, reproducibility, limitations
 
-`python -m pytest -q`: 356 passed on Windows (59.87 s) and in clean Colab (74.67 s), Python 3.13, LangGraph 1.3.3 (versions in `requirements.txt`). The notebook runs the graph with the mock model, stops and resumes a run and shows the traces of all paths.
+`python -m pytest -q`: 367 passed on Windows (75.46 s) and in clean Colab (81.81 s, commit `d2529a2`), Python 3.13, LangGraph 1.3.3 (versions in `requirements.txt`). The notebook runs the graph with the mock model, stops and resumes a run and shows the traces of all paths.
 
 - Gemini is optional. One Colab run of the graph with `gemini-3.5-flash-lite` (14.12.2026, first 3 `user_a` emails) reached the same final decisions as the mock in more decisions (8 / 9 / 8 instead of 3 / 6 / 3); its early write attempts were denied by the permission gate and returned to the model. This is one run, not an accuracy evaluation.
 - `InMemorySaver` keeps checkpoints only while the Python process runs; a durable checkpointer (e.g. SQLite) is not used.
