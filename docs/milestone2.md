@@ -84,7 +84,7 @@ Our Milestone 1 loop (`src/agent.py`) was a lesson-4 style state machine written
 
 ## 7. Tests, reproducibility, limitations
 
-`python -m pytest -q`: 367 passed on Windows (70.20 s) and in clean Colab (81.81 s, commit `d2529a2`), Python 3.13, LangGraph 1.2.25, the version preinstalled in Google Colab (all versions pinned in `requirements.txt`). The notebook runs the graph with the mock model, stops and resumes a run and shows the traces of all paths.
+`python -m pytest -q`: 367 passed on Windows (70.20 s) and in clean Colab (79.90 s, commit `4cb5ad6`), Python 3.13, LangGraph 1.2.25, the version preinstalled in Google Colab (all versions pinned in `requirements.txt`). The notebook runs the graph with the mock model, stops and resumes a run and shows the traces of all paths.
 
 - Gemini is optional. One Colab run of the graph with `gemini-3.5-flash-lite` (14.12.2026, first 3 `user_a` emails) reached the same final decisions as the mock in more decisions (8 / 9 / 8 instead of 3 / 6 / 3); its early write attempts were denied by the permission gate and returned to the model. This is one run, not an accuracy evaluation.
 - `InMemorySaver` keeps checkpoints only while the Python process runs; a durable checkpointer (e.g. SQLite) is not used.
