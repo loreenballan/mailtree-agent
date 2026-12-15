@@ -719,6 +719,7 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 | 53 | Additional regression tests | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | `tests/test_graph_stops.py`, `tests/test_graph_timeline.py` |
 | 54 | Real Gemini run of the graph | Loreen | 14.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Colab execution, `README.md`, `docs/milestone2.md` |
 | 55 | Final requirements audit | Hadeel | 14.12.2026 | ChatGPT (OpenAI), GPT-6.2 | Requirements review and pre-submission checklist |
+| 56 | LangGraph versions pinned to Colab and documentation fixes | Loreen | 15.12.2026 | Claude (Anthropic), Claude Opus 5.5 | Dependencies, documentation, notebook and traces |
 
 ### 34. LangGraph setup and version pinning – Loreen Ballan
 
@@ -908,8 +909,9 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
 - **Context provided to the assistant:** Existing progress report, AI usage appendix, review findings, partner's reported results and independent Colab results.
 - **Key prompts:** Record completed work accurately; distinguish independently verified results from partner-reported results; retain the one-page report requirement; preserve historical AI usage entries.
 - **Integrated parts:** Updated `docs/progress_report.md` and additions to `docs/ai_usage.md`.
-- **Fixes & checks:** Recorded the 360-test independent Colab result separately from the later reported 364-test result. Added timeline integration, stop reporting corrections and updated contributions. Reviewed the progress report's staged diff.
-- Following peer review, the progress report was shortened, the updated success metric was explicitly labelled, unchanged tools were documented, and the reported 367-test Colab result and limited Gemini run were added. The student verified a one-page layout in Word using A4, Calibri 12 pt, 2.54 cm margins, 1.15 line spacing, and paragraph spacing of 0 pt before and 3 pt after.
+- **Fixes & checks:**
+  - Recorded the 360-test independent Colab result separately from the later reported 364-test result. Added timeline integration, stop reporting corrections and updated contributions. Reviewed the progress report's staged diff.
+  - Following peer review, the progress report was shortened, the updated success metric was explicitly labelled, unchanged tools were documented, and the reported 367-test Colab result and limited Gemini run were added. The student verified a one-page layout in Word using A4, Calibri 12 pt, 2.54 cm margins, 1.15 line spacing, and paragraph spacing of 0 pt before and 3 pt after.
 - **Known limitations:** The page count depends on rendering settings. Final page-count verification after updating the final results, the complete requirement checklist, peer approval and merged-main verification remain pending.
 
 ### 51. Requirements audit and timeline tools through the graph – Loreen Ballan
@@ -995,3 +997,19 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
   - Corrected the page-count verification statement in entry 44 to retain only the confirmed partner verification.
   - Prepared the remaining tasks for the coordinated final review, merge and submission.
 - **Known limitations:** This audit was based on repository inspection and previously reported execution results. No new tests were executed during the audit. Final peer approval, merged-main verification in clean Colab, security review and documentation updates remain pending.
+
+### 56. LangGraph versions pinned to Colab and documentation fixes – Loreen Ballan
+
+- **Tool & model:** Claude (Anthropic), Claude Opus 5.5
+- **Date:** 15.12.2026
+- **Purpose:** Fix the partner's final review notes, and remove the dependency conflict that pip reported in Colab, while no course version had been published.
+- **Context provided to the assistant:** The partner's final audit notes (entry 55), the Colab install output, and the package versions preinstalled in a fresh Colab runtime.
+- **Key prompts:** Fix the outdated stop comment, the "models unchanged" wording and the test counts. Explain the red pip message, and check whether pinning the versions that Colab ships is safe.
+- **Integrated parts:**
+  - Commit `01a9f80`: `src/graph_state.py` comment; README and `docs/milestone2.md` now name the two small model additions; test counts updated.
+  - Commit `4cb5ad6`: `requirements.txt` pinned to the Colab preinstalled versions (`langgraph 1.2.25`, `langgraph-checkpoint 4.3.2`, `langgraph-prebuilt 1.1.3`, `langgraph-sdk 0.4.14`, `langchain-core 1.8.5`); README, `docs/milestone2.md` and the notebook note updated; traces regenerated.
+  - Commit `d5b4595`: the new Colab result in README and `docs/milestone2.md`.
+- **Fixes & checks:**
+  - A fresh Colab runtime showed langgraph 1.2.25 preinstalled, which is required by Colab's `langchain 1.5.2` (the project does not use `langchain`).
+  - With the new pins: Windows 367 passed in 70.20 s; the regenerated traces differ only in generated ids; clean Colab on `4cb5ad6` shows no pip conflict message and 367 passed in 79.90 s, with all notebook cells OK.
+- **Known limitations:** No LangGraph version was published for the course and the lecturer had not replied by 15.12. The pins follow the Colab environment, not an official course pin.
