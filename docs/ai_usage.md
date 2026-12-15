@@ -691,7 +691,7 @@
 
 **Authors:** Hadeel Zoabi, Loreen Ballan
 
-The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Loreen Ballan used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Hadeel Zoabi used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below reflect historical results at the respective stages. Independent verification and partner-reported results are identified separately. Final verification on the merged main branch remains pending (completed in entry 57).
+The following entries extend the Milestone 1 record. Key prompts are summaries, not transcripts. For the code work, Loreen Ballan used Claude with the repository folder linked to the chat. Claude edited files; the student ran installation commands, tests, scripts and Colab, reviewed every Git diff, and made every commit and push. Hadeel Zoabi used ChatGPT for source review, planning and documentation drafts; the student handled the local Git workflow. Test counts below reflect historical results at the respective stages. Independent verification and partner-reported results are identified separately. Final verification on the merged main branch is recorded in entry 57.
 
 ### Summary – Milestone 2
 
@@ -1049,4 +1049,4 @@ The following entries extend the Milestone 1 record. Key prompts are summaries, 
   - The final execution results apply to merged commit `c75fdc9`.
   - The assistant inspected the student's execution outputs rather than independently executing the tests.
   - This verification uses the mock and scripted models; it is not a real-model accuracy evaluation.
-  - Final documentation, security checks and submission commit confirmation remain to be completed.
+  - The submission commit and the `milestone-2` tag are created at submission.
