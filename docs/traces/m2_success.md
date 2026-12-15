@@ -44,7 +44,7 @@ Full stream (one line per node update): `m2_success.jsonl`.
 |---|---|---|---|
 | e001 | done | 3 | e001: topic מבני נתונים has 1/3 distinct messages; stays in unclassified |
 | e002 | done | 3 | e002: topic מבני נתונים has 2/3 distinct messages; stays in unclassified |
-| e003 | done | 6 | e003: propose_sub waits for user approval (proposal p_c72db9e955fc473f8e9877430ce37862) |
+| e003 | done | 6 | e003: propose_sub waits for user approval (proposal p_59dcbe1e7fc041d5b0cbf17fcdb5038f) |
 
 Memory of `user_a` after the run:
 

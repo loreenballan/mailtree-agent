@@ -97,7 +97,7 @@ Full stream (one line per node update): `m2_transient.jsonl`.
 | e030 | done | 6 | e030: topic מזכירות has 1/3 distinct messages; stays in unclassified |
 | e022 | done | 3 | e022: topic מלגות has 2/3 distinct messages; stays in unclassified |
 | e023 | done | 2 | e023: duplicate of e021; not counted, stays in unclassified |
-| e024 | done | 5 | e024: assigned to מלגות (c_7a2fe633e84d4fae862d867db7059c27), no sub-category |
+| e024 | done | 5 | e024: assigned to מלגות (c_27bbe60c8ca34145a8c9a81f402b959b), no sub-category |
 | e026 | stopped | 2 | tool_failed: update_categories: Tool failed after the allowed attempts; no change made |
 | e028 | done | 3 | e028: assigned to ads |
 | e031 | done | 6 | e031: topic מזכירות has 2/3 distinct messages; stays in unclassified |

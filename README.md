@@ -106,8 +106,11 @@ pip install -r requirements.txt
 
 `requirements.txt` pins every library, including LangGraph (`langgraph`,
 `langgraph-checkpoint`, `langgraph-prebuilt`, `langgraph-sdk`, `langchain-core`).
-The class notebooks install LangGraph without a version (`pip install -U langgraph`),
-so we pin the versions we tested (local + Colab).
+No LangGraph version was published for the course, and the class notebooks install it
+without a version (`pip install -U langgraph`). We pin the versions that Google Colab
+ships preinstalled (`langgraph 1.2.25`, `langgraph-checkpoint 4.3.2`, `langgraph-prebuilt 1.1.3`,
+`langgraph-sdk 0.4.14`, `langchain-core 1.8.5`): Colab is where the course notebooks run,
+and with these pins `pip` installs nothing new there and reports no dependency conflict.
 
 ## 4. Running the tests
 
@@ -120,7 +123,7 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 367 | 75.46s |
+| Windows | 367 | 70.20s |
 | Google Colab | 367 | 81.81s |
 
 The four graph paths (success, clarification with `interrupt` + resume, transient
