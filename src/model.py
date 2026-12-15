@@ -162,6 +162,38 @@ def mock_topic(subject: str) -> Topic:
     return Topic(kind="topic", main=main, sub=sub, keywords=words)
 
 
+def user_reply(results: list[dict[str, Any]]) -> str | None:
+    """The user's latest answer to a clarification, if there is one.
+
+    The graph's ask_user node records the answer like a tool result
+    ({"tool": "ask_user", "result": {"status": "ok", "data": {"answer": ...}}}),
+    so every model adapter sees it in its context.
+    """
+    for r in reversed(results):
+        if r.get("tool") == "ask_user" and r["result"].get("status") == "ok":
+            return str((r["result"].get("data") or {}).get("answer", ""))
+    return None
+
+
+def resolve_reply(subject: str, reply: str) -> Topic | None:
+    """MOCK: turn the user's answer into one topic of an ambiguous subject.
+
+    The answer must name exactly one candidate main category; otherwise None
+    (the message then stays in unclassified, no change made).
+    """
+    topic = mock_topic(subject)
+    if topic.kind != "ambiguous":
+        return None
+    named = [c for c in topic.candidates if c in reply]
+    if len(named) != 1:
+        return None
+    main = named[0]
+    if main == COURSES_MAIN:
+        course = next(c for c in MOCK_COURSES if c in subject)
+        return Topic(kind="topic", main=main, sub=course, keywords=[course])
+    return Topic(kind="topic", main=main, keywords=list(MOCK_TOPICS[main]))
+
+
 def _final(text: str) -> dict[str, Any]:
     return {"kind": "final", "answer": text}
 
@@ -182,7 +214,9 @@ class MockModel:
 
     Rules, in order (after reading the tree with get_categories):
       1. no topic (e.g. "see attached file")  -> final, stays unclassified
-      2. two main categories fit              -> clarify, no write
+      2. two main categories fit              -> clarify, no write; after the
+                                                 user's reply (graph only) the
+                                                 named category is used, else final
       3. ad (by subject words)                -> assign to "ads"
       4. an earlier message of the thread is already in a category
                                               -> assign to the same category
@@ -248,9 +282,16 @@ class MockModel:
             return _final(f"{mid}: no topic found (missing information); "
                           f"stays in unclassified")
         if topic.kind == "ambiguous":
-            return {"kind": "clarify",
-                    "question": f"{mid} fits {' and '.join(topic.candidates)} equally. "
-                                f"Which category should it go to?"}
+            reply = user_reply(results)
+            if reply is None:
+                return {"kind": "clarify",
+                        "question": f"{mid} fits {' and '.join(topic.candidates)} equally. "
+                                    f"Which category should it go to?"}
+            chosen = resolve_reply(email["subject"], reply)
+            if chosen is None:
+                return _final(f"{mid}: the reply names none of "
+                              f"{', '.join(topic.candidates)}; stays in unclassified")
+            topic = chosen   # the user's choice; the normal rules go on with it
         if topic.kind == "ad":
             if current == ADS_ID:
                 return _final(f"{mid}: assigned to {ADS_ID}")
@@ -330,6 +371,10 @@ class ScriptedModel:
 
     After the script ends it repeats the last decision, so a test can check
     that the step budget stops a model that never finishes.
+
+    A decision may also be a function (state, email) -> decision, for a value
+    that only a tool result can give, e.g. the event_id that check_timeline
+    returns (ids are created by code, never written into the script).
     """
 
     def __init__(self, decisions: list[Any]):
@@ -341,7 +386,7 @@ class ScriptedModel:
     def decide(self, state: RunState, email: dict[str, Any]) -> Any:
         decision = self.decisions[min(self.calls, len(self.decisions) - 1)]
         self.calls += 1
-        return decision
+        return decision(state, email) if callable(decision) else decision
 
 
 def get_model(name: str = "mock", *, base_dir: Path | str = RUNTIME_DIR) -> Model:

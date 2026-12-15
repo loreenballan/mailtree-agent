@@ -1,6 +1,6 @@
 # MailTree AI – Email Classification Agent
 
-**Milestone 1 – Tools, State & Memory**
+**Milestone 2 – LangGraph orchestration** (Milestone 1: tools, state & memory)
 
 Loreen Ballan · Hadeel Zoabi
 
@@ -40,6 +40,22 @@ Milestone 1 covers classification (cases 1–13) and timeline management
 (cases 14–16). All five tools are implemented, registered and tested.
 The expected decision for each case is in `data/labels.json`.
 
+### Milestone 2: the agent as a LangGraph graph
+
+The agent loop now runs as a LangGraph `StateGraph` (`src/graph.py`, state in
+`src/graph_state.py`): nodes by role (`next_email`, `decide`, `run_tool`,
+`ask_user`, `finish_email`, `email_stopped`, `finish_run`, `stopped_run_budget`),
+conditional edges by event, the model–tools loop `decide → run_tool → decide`,
+the step budgets (10 decisions per email, 5 × N + 10 per run), and a real
+`interrupt()` when the model asks the user. A checkpointer (`InMemorySaver`)
+keeps each run under its `thread_id` (`<user_id>:<run_id>`), so a stopped run is
+resumed with `Command(resume=answer)`. The tools, the permission gate, memory and
+the models are the Milestone 1 code (two small additions: the MockModel uses the
+user's answer to a clarification, and ScriptedModel accepts a function as a
+decision, for ids that only a tool result gives); the Milestone 1 loop
+(`src/agent.py`) stays in the repo for comparison. Design, diagram and paths:
+[docs/milestone2.md](docs/milestone2.md).
+
 ## 2. Repository layout
 
 ```
@@ -52,7 +68,10 @@ mailtree-agent/
 │   ├── permissions.py   # authorize(): ALLOW / NEEDS_APPROVAL / DENY; approve/reject proposals
 │   ├── model.py         # decision format, MockModel (default), get_model()
 │   ├── gemini_model.py  # Gemini adapter (optional, needs a key)
-│   ├── agent.py         # agent loop, approvals (pending), stop conditions, traces
+│   ├── graph_state.py   # GraphState (TypedDict + reducers), new_run, thread config
+│   ├── graph.py         # the LangGraph graph: nodes, path maps, interrupt, checkpointer
+│   ├── make_graph_traces.py  # writes docs/traces/m2_* (python -m src.make_graph_traces)
+│   ├── agent.py         # Milestone 1 agent loop (kept for comparison); write checks reused by the graph
 │   ├── compare_context.py  # full vs reduced context comparison (section 11)
 │   ├── make_traces.py   # writes docs/traces/ (python -m src.make_traces)
 │   ├── fake_tools.py    # MOCK write tool (fast test double; demo + traces use run_tool)
@@ -63,9 +82,11 @@ mailtree-agent/
 │   ├── labels.json      # expected decision per case (never read by the agent)
 │   └── runtime/         # saved memory per user (git-ignored)
 ├── docs/
-│   ├── milestone1.md    # design document
+│   ├── milestone1.md    # design document, Milestone 1
+│   ├── milestone2.md    # design document, Milestone 2 (graph, paths, checkpointer)
+│   ├── progress_report.md  # progress report (one page)
 │   ├── ai_usage.md      # AI usage appendix
-│   └── traces/          # example run traces
+│   └── traces/          # run traces (m2_* = graph paths)
 ├── notebooks/
 │   └── MailTree_demo.ipynb
 └── requirements.txt
@@ -83,8 +104,13 @@ py -3.13 -m venv .venv            # Windows (macOS/Linux: python3.13 -m venv .ve
 pip install -r requirements.txt
 ```
 
-No library versions were published for the course; `requirements.txt` pins the
-versions we tested (local + Colab).
+`requirements.txt` pins every library, including LangGraph (`langgraph`,
+`langgraph-checkpoint`, `langgraph-prebuilt`, `langgraph-sdk`, `langchain-core`).
+No LangGraph version was published for the course, and the class notebooks install it
+without a version (`pip install -U langgraph`). We pin the versions that Google Colab
+ships preinstalled (`langgraph 1.2.25`, `langgraph-checkpoint 4.3.2`, `langgraph-prebuilt 1.1.3`,
+`langgraph-sdk 0.4.14`, `langchain-core 1.8.5`): Colab is where the course notebooks run,
+and with these pins `pip` installs nothing new there and reports no dependency conflict.
 
 ## 4. Running the tests
 
@@ -97,8 +123,15 @@ Tested locally on Windows with Python 3.13 and in Google Colab.
 
 | Environment | Passed tests | Duration |
 |---|---:|---:|
-| Windows | 324 | 40.62s |
-| Google Colab | 324 | 31.70s |
+| Windows | 367 | 70.20s |
+| Google Colab | 367 | 79.90s |
+
+The four graph paths (success, clarification with `interrupt` + resume, transient
+failure, step budget) are in `tests/test_graph_paths.py`, together with stop &
+resume from a new graph object, two separate threads, the transitions table and a
+full `user_a` run that must give the same results as the Milestone 1 loop.
+`tests/test_graph_timeline.py` runs the two timeline tools through the graph, and
+`tests/test_graph_stops.py` checks that a stopped email reports the writes it kept.
 
 Tool execution uses threads for read-only tools and separate processes
 for writes. Transient failure tests use simulated failures and short
@@ -109,12 +142,33 @@ timeouts rather than waiting for the full production timeout.
 1. Open the demo notebook ([`notebooks/MailTree_demo.ipynb`](notebooks/MailTree_demo.ipynb),
    or the **Open in Colab** badge at the top).
 2. Runtime → Run all. The notebook clones the repo, installs the requirements,
-   runs `pytest`, runs the agent on mailbox `user_a` with the mock model
-   (from an empty memory) and prints the full vs reduced context comparison.
-3. Optional: the last two cells run Gemini – 5a: the agent on the first 3
-   `user_a` emails, 5b: the context comparison question (section 11). They are
+   runs `pytest`, prints the graph (Mermaid), runs the graph on mailbox `user_a`
+   with the mock model from an empty memory – the run stops at a clarification
+   (`interrupt`) and is resumed on the same `thread_id` – and writes and shows the
+   trace of each path. It also prints the full vs reduced context comparison.
+3. Optional: the last two cells run Gemini – 8a: the graph on the first 3
+   `user_a` emails, 8b: the context comparison question (section 11). They are
    off by default (`USE_GEMINI = False`) and need the Colab Secret
    `GEMINI_API_KEY` (section 6).
+
+### Running the graph from Python
+
+```python
+from src.agent import load_emails
+from src.graph import build_graph, paused_question, resume_run, start_run
+from src.graph_state import new_run
+from src.make_traces import by_arrival
+from src.model import MockModel
+
+graph = build_graph(load_emails("user_a"), MockModel())   # real tools, data/runtime/
+state = new_run("user_a", [e["id"] for e in by_arrival("user_a")], run_id="demo")
+out, config = start_run(graph, state)          # thread_id "user_a:demo"
+if paused_question(out):                       # the model asked the user (interrupt)
+    out = resume_run(graph, config, "מלגות")   # Command(resume=...) on the same thread
+print(out["status"], out["outcomes"][-1])
+```
+
+Trace files of the paths: `python -m src.make_graph_traces` → `docs/traces/m2_*.jsonl / .md`.
 
 ## 6. Model: mock vs Gemini
 
@@ -407,6 +461,11 @@ change between runs and model versions.
   request limits, and `gemini-3.8-flash` was overloaded (HTTP 503, timeouts).
   When the model fails, the agent stops that message with `model_error` in the
   trace and continues with the next one.
+  One Colab run of the **graph** with Gemini (14.12.2026, commit `d2529a2`, same
+  3 emails, empty memory, notebook cell 8a): the same final decisions (all stay in
+  unclassified) in 8 / 9 / 8 decisions; write attempts that came too early were
+  denied by the permission gate (`permission_denied`) and went back to the model;
+  no model error and no budget stop. The context comparison (8b) gave the same answers.
 - **Arrival position:** an email has arrived when it comes before or at the
   current message in date order (file order for the same date). This fits the
   synthetic dataset, which has fixed dates and is processed in this order; a real
@@ -438,8 +497,10 @@ change between runs and model versions.
 - **Pending proposals:** when a matching pending proposal is reused, it keeps its
   original emails; the `RunState` record lists the emails of the current request.
   Approval always uses the saved proposal.
-- **Clarification:** a `clarify` outcome ends the email with a question, and the email
-  stays in unclassified. The CLI has no command to answer it and continue.
+- **Clarification:** in the graph, a question pauses the run (`interrupt`) and the
+  answer continues it (`Command(resume=...)`, notebook / Python). The CLI `--run`
+  command still uses the Milestone 1 loop, where a `clarify` outcome ends the email
+  and it stays in unclassified; the CLI has no command to answer it.
 - **Semantic relatedness:** the model identifies related emails; the
   permission gate verifies structural rules, ownership and distinct evidence.
 - **Read timeouts:** a timed-out read thread may continue running, but
@@ -458,8 +519,14 @@ change between runs and model versions.
 
 ## 13. Documentation
 
+- [Design document – Milestone 2](docs/milestone2.md)
+- [Progress report](docs/progress_report.md)
 - [Design document – Milestone 1](docs/milestone1.md)
 - [AI usage appendix](docs/ai_usage.md)
-- [Example traces](docs/traces/): `normal_run` (whole mailbox) and
+- [Graph traces](docs/traces/), one per path: `m2_success`, `m2_clarification`
+  (interrupt + resume), `m2_transient` (retry / controlled stop), `m2_step_budget`,
+  `m2_timeline` (the two timeline tools through the graph), `m2_threads` (two
+  conversations + resume from a new graph object)
+- [Milestone 1 traces](docs/traces/): `normal_run` (whole mailbox) and
   `transient_failure` (injected timeouts: retry ok, and a write that fails
   twice and stops the message)
