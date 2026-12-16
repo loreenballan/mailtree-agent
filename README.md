@@ -104,7 +104,7 @@ py -3.13 -m venv .venv            # Windows (macOS/Linux: python3.13 -m venv .ve
 pip install -r requirements.txt
 ```
 
-`requirements.txt` pins every library, including LangGraph (`langgraph`,
+`requirements.txt` pins every direct dependency, including LangGraph (`langgraph`,
 `langgraph-checkpoint`, `langgraph-prebuilt`, `langgraph-sdk`, `langchain-core`).
 No LangGraph version was published for the course, and the class notebooks install it
 without a version (`pip install -U langgraph`). We pin the versions that Google Colab
@@ -469,12 +469,12 @@ change between runs and model versions.
 - **Arrival position:** an email has arrived when it comes before or at the
   current message in date order (file order for the same date). This fits the
   synthetic dataset, which has fixed dates and is processed in this order; a real
-  mailbox would need recorded arrival times (Milestone 2). An email that is not in
+  mailbox would need recorded arrival times (planned for later lessons). An email that is not in
   the dataset (a test fixture) has no position and is not restricted.
 - **Re-offer after rejection:** a rejected proposal may come back once there are
   3 distinct emails not used in it; "arrived after the rejection" is not checked,
   because the user rejects later in the CLI and memory does not record which
-  emails had arrived at that moment (planned for Milestone 2). A rejected
+  emails had arrived at that moment (planned for later lessons). A rejected
   timeline proposal needs newer supporting date evidence.
 - **Timeline evidence:** the permission gate verifies explicit date presence in
   the source subject or body, but does not establish the full semantic
